@@ -12341,13 +12341,13 @@ function item(id){const i=st.items[id];if(!i)return home();
   let mv='';if(st.pending===id){mv='<button class="btn pri wide" data-scan-target>Сканировать QR ящика</button><p class="note">Или выбери ящик вручную</p><div class="mini">';for(const b of everyBin()){mv+=`<button class="btn" data-to="${b.key}">${locName(b.key)}</button>`;}mv+='</div>'}
   const just=st.justAdded===id?`<div class="qcard just"><b>Пакет принят</b><p class="note" style="margin:4px 0 0">Этикетка уже в очереди печати. Распечатать сейчас или оставить в очереди?</p><div class="row2" style="margin-top:14px"><button class="btn pri" data-printnow="${esc(id)}">Распечатать сейчас</button><button class="btn" data-keepq>Оставить в очереди</button></div></div>`:'';
   return `${back(i.loc?boxShort(i.loc):'Склад',i.loc?'box:'+i.loc:'home')}${just}<div class="item-head">${partThumb(i.name)}<div><h1>${esc(i.pn||i.name)}</h1><p class="sub">${esc(i.pn?i.name+' · ':'')}${esc(i.code)}${i.sn?' · S/N '+esc(i.sn):''}</p></div></div>
-  <div class="stock-panel"><span class="sq">${esc(locName(i.loc))}</span>${i.loc&&bins[i.loc]?.rack?`<button type="button" class="btn show-rack" data-show-rack="${esc(i.loc)}">Показать на стеллаже</button>`:''}<div class="big">${esc(i.qty)} <span>${esc(i.unit||'шт')}</span></div>${isLow(i)?'<div class="warnline">На исходе — пора заказать</div>':''}${Number(i.min)>0?`<p class="note">Минимальный остаток: ${esc(i.min)}</p>`:''}
+  <div class="stock-panel sp2"><div class="sp2-loc"><span class="sp2-pin" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg></span><span class="sp2-t">${esc(i.loc&&bins[i.loc]?.rack?boxShort(i.loc):locName(i.loc))}</span>${i.loc&&bins[i.loc]?.rack?`<button type="button" class="sp2-show" data-show-rack="${esc(i.loc)}">Показать ›</button>`:''}</div><div class="big">${esc(i.qty)} <span>${esc(i.unit||'шт')}</span></div>${isLow(i)?'<div class="warnline">На исходе — пора заказать</div>':''}${Number(i.min)>0?`<p class="note">Минимальный остаток: ${esc(i.min)}</p>`:''}
   <div class="stepper"><button class="btn" data-st="-1">−</button><input id="n" type="number" inputmode="decimal" step="${fractional(i.unit)?0.001:1}" min="${fractional(i.unit)?0.001:1}" value="1" aria-label="Количество"><button class="btn" data-st="1">+</button></div>
   <div class="row2"><button class="btn red" data-out="${esc(id)}">Списать</button><button class="btn pri" data-in="${esc(id)}">Добавить</button></div></div>
-  <div class="item-actions">
-    <button class="btn" data-mv="${esc(id)}">${actionIcon('M5 12h14 M14 7l5 5-5 5')}${i.loc?'Переместить':'Положить в ящик'}</button>
-    <button class="btn" data-itemlabel="${esc(id)}">${actionIcon('M4 5h16v14H4z M7 8h6 M7 12h4')}Этикетка пакета</button>
-    <button class="btn" data-edit="${esc(id)}">${actionIcon('M4 20h4l11-11-4-4L4 16z M13 7l4 4')}Изменить карточку</button>
+  <div class="item-actions ia2">
+    <button class="btn" data-mv="${esc(id)}">${actionIcon('M5 12h14 M14 7l5 5-5 5')}<span>${i.loc?'Переместить':'Положить в ящик'}</span><i>›</i></button>
+    <button class="btn" data-itemlabel="${esc(id)}">${actionIcon('M4 5h16v14H4z M7 8h6 M7 12h4')}<span>Этикетка пакета</span><i>›</i></button>
+    <button class="btn" data-edit="${esc(id)}">${actionIcon('M4 20h4l11-11-4-4L4 16z M13 7l4 4')}<span>Изменить карточку</span><i>›</i></button>
   </div>${mv}`}
 function form(a){const it=a&&a.id?st.items[a.id]:null,e=it||{name:'',pn:'',qty:'',unit:'шт',min:'',loc:(a&&a.loc)||'',ext:(a&&a.ext)||''};
   const gr=new Map();for(const b of everyBin().sort((a,c)=>(a.rack||999)-(c.rack||999)||(a.shelf||0)-(c.shelf||0)||slotOf(a)-slotOf(c))){const g=b.rack?place(b):'Вне стеллажа';if(!gr.has(g))gr.set(g,[]);gr.get(g).push(b)}
@@ -13046,5 +13046,19 @@ app.addEventListener('touchend',function(e){if(!ok)return;ok=false;var t=e.chang
 })();
 }
 </script>
-<script>if('serviceWorker' in navigator&&location.protocol.startsWith('http'))addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})})</script></body>
+<script>if('serviceWorker' in navigator&&location.protocol.startsWith('http'))addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})})</script><style id="jt-card2">
+.stock-panel.sp2{display:flex;flex-direction:column;gap:14px}
+.sp2-loc{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1)}
+.sp2-pin{color:#8ec5f5;display:flex}
+.sp2-t{flex:1;min-width:0;font:600 15px/1.25 inherit;font-family:inherit;color:#e6ebf2}
+.sp2-show{flex:none;border:0;background:none;color:#8ec5f5;font:600 14px inherit;font-family:inherit;padding:4px 0;cursor:pointer}
+.stock-panel.sp2 .big{margin:2px 0 0}
+.stock-panel.sp2 .stepper input{font-family:inherit;font-weight:700}
+.stock-panel.sp2 .stepper,.stock-panel.sp2 .row2{margin:0}
+.item-actions.ia2{display:flex;flex-direction:column;gap:0;border:1px solid rgba(255,255,255,.12);border-radius:18px;overflow:hidden}
+.item-actions.ia2 .btn{display:flex;align-items:center;justify-content:flex-start;gap:14px;width:100%;min-height:58px;margin:0;border:0;border-radius:0;background:transparent;text-align:left;padding:0 18px}
+.item-actions.ia2 .btn+.btn{border-top:1px solid rgba(255,255,255,.1)}
+.item-actions.ia2 .btn span{flex:1}
+.item-actions.ia2 .btn i{font-style:normal;font-size:22px;opacity:.5}
+</style></body>
 </html>
