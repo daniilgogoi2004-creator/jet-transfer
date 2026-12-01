@@ -12393,8 +12393,20 @@ function list(){
   <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><input id="lq" placeholder="Поиск по P/N или адресу" value="${esc(st.q)}" autocomplete="off"></div>
   <div class="tools"><label class="check"><input type="checkbox" id="lowOnly"${st.low?' checked':''}>Только на исходе</label><button class="btn pri" data-new="" style="margin-left:auto">+ Принять пакет</button></div>
   <div id="lres">${searchResults()}</div>${groupNorms()}`}
-function log(){const rows=archive||st.log.slice(0,200);const L={in:'+',out:'−',mv:'⇄',new:'★'};
-  return `<h1>Журнал</h1><p class="sub">Приход, списание и перемещения</p><button class="btn" data-issue-archive>${archive?'Все операции':'Все списания'}</button><div style="margin-top:16px">${rows.length?rows.map(e=>`<div class="log"><span class="act ${esc(e.act)}">${L[e.act]||'·'}</span><div><b>${esc(e.name)}</b> <span class="sq">${esc((e.place||legacyPlace(e.loc)))}</span><div class="d">${esc(e.note||'')}</div>${issueInfo(e)&&e.id?(issueInfo(e).remaining?'<button class="btn" data-return-issue="'+esc(e.id)+'">Вернуть · доступно '+issueInfo(e).remaining+' '+esc(issueInfo(e).unit)+'</button>':'<small>Возвращено полностью</small>'):''}</div><span class="t">${esc(fmtT(e.t))}</span></div>`).join(''):'<div class="empty">Журнал пуст. Здесь появится каждая операция.</div>'}</div><div class="box jt-data"><h3>Выгрузка и резервная копия</h3><div class="jt-dates"><label>С <input id="export-from" type="date"></label><label>По <input id="export-to" type="date"></label></div><button class="btn wide" data-xls>Скачать журнал в Excel</button><button class="btn wide" data-backup>Сохранить резервную копию склада</button><label class="btn wide jt-file">Загрузить позиции из Excel или CSV<input type="file" id="import-sheet" accept=".csv,.xlsx,.xls,text/csv" hidden></label><small class="note">Столбцы: Стеллаж, Полка, Лоток, Компонент (P/N), Наименование, Количество, Ед. Позиции добавятся к имеющимся; совпадение P/N в том же лотке увеличит количество.</small>${!sharedRequired&&!st.db?'<label class="btn wide jt-file">Восстановить склад из копии<input type="file" id="restore-stock" accept=".json" hidden></label><small class="note">Восстановление — только в пустой склад на этом устройстве</small>':''}</div>`}
+let logF='all';
+function logDay(t){const d=new Date(t),n=new Date(),y=new Date(n-864e5),k=x=>x.toDateString();if(k(d)===k(n))return 'Сегодня';if(k(d)===k(y))return 'Вчера';return d.toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:d.getFullYear()===n.getFullYear()?undefined:'numeric'})}
+function log(){const src=archive||st.log.slice(0,300);
+  const F={all:null,in:['in','new','return'],out:['out'],mv:['mv']};
+  const rows=F[logF]&&!archive?src.filter(e=>F[logF].includes(e.act)):src;
+  const K={in:['Приход','in','M12 5v14 M5 12h14'],new:['Принят пакет','in','M12 5v14 M5 12h14'],return:['Возврат','in','M9 14l-4-4 4-4 M5 10h10a4 4 0 0 1 0 8h-2'],out:['Списание','out','M5 12h14'],mv:['Перемещение','mv','M4 9h13l-3-3 M20 15H7l3 3'],edit:['Изменение','ed','M4 20h4l11-11-4-4L4 16z'],count:['Ревизия','ed','M9 11l3 3 8-8 M20 12v7H4V5h11']};
+  const days=new Map();for(const e of rows){const d=logDay(e.t);if(!days.has(d))days.set(d,[]);days.get(d).push(e)}
+  const chip=(k,t)=>`<button class="lg2-chip${logF===k?' on':''}" data-logf="${k}">${t}</button>`;
+  return `<h1>Журнал</h1><div class="lg2-bar">${chip('all','Все')}${chip('in','Приход')}${chip('out','Списание')}${chip('mv','Перемещение')}</div>
+  <button class="lg2-arch" data-issue-archive>${archive?'← Последние операции':'Все списания за всё время ›'}</button>
+  ${rows.length?[...days].map(([d,list])=>`<div class="lg2-day">${esc(d)}</div><div class="lg2-card">${list.map(e=>{const k=K[e.act]||['Операция','ed','M12 12h.01'],it=st.items[e.code],pn=it&&it.pn,place=bins[e.loc]?boxShort(e.loc):(e.place||legacyPlace(e.loc)||''),ii=issueInfo(e);
+    return `<div class="lg2-row"><span class="lg2-ic k-${k[1]}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="${k[2]}"/></svg></span><div class="lg2-tx"><div class="lg2-h"><b>${esc(pn||e.name)}</b><span class="lg2-tm">${esc(new Date(e.t).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}))}</span></div><div class="lg2-s">${pn?esc(e.name):esc(k[0])}</div>${e.note?`<div class="lg2-n">${esc(e.note)}</div>`:''}${place?`<div class="lg2-p">${esc(place)}</div>`:''}${ii&&e.id?(ii.remaining?'<button class="btn lg2-ret" data-return-issue="'+esc(e.id)+'">Вернуть · доступно '+ii.remaining+' '+esc(ii.unit)+'</button>':'<small class="lg2-ok">Возвращено полностью</small>'):''}</div></div>`}).join('')}</div>`).join(''):'<div class="empty">'+(logF==='all'?'Журнал пуст. Здесь появится каждая операция.':'Таких операций пока нет')+'</div>'}
+  <details class="lg2-exp"><summary>Выгрузка и резервная копия<span aria-hidden="true">›</span></summary><div class="box jt-data"><h3>Выгрузка и резервная копия</h3><div class="jt-dates"><label>С <input id="export-from" type="date"></label><label>По <input id="export-to" type="date"></label></div><button class="btn wide" data-xls>Скачать журнал в Excel</button><button class="btn wide" data-backup>Сохранить резервную копию склада</button><label class="btn wide jt-file">Загрузить позиции из Excel или CSV<input type="file" id="import-sheet" accept=".csv,.xlsx,.xls,text/csv" hidden></label><small class="note">Столбцы: Стеллаж, Полка, Лоток, Компонент (P/N), Наименование, Количество, Ед. Позиции добавятся к имеющимся; совпадение P/N в том же лотке увеличит количество.</small>${!sharedRequired&&!st.db?'<label class="btn wide jt-file">Восстановить склад из копии<input type="file" id="restore-stock" accept=".json" hidden></label><small class="note">Восстановление — только в пустой склад на этом устройстве</small>':''}</div></details>`}
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-logf]');if(!b)return;logF=b.dataset.logf;const m=document.querySelector('main')||document.body;render()});
 const gallery={kind:'bags',query:'',onlyNew:false,choosing:false,chosen:new Set()};
 let preview=null;
 const labelDialog=$('#label-preview');
@@ -13076,5 +13088,32 @@ app.addEventListener('touchend',function(e){if(!ok)return;ok=false;var t=e.chang
 .qgrp[open] .qg-ch{transform:rotate(90deg)}
 .qgrp .qrow{padding-left:4px}
 .g-more{margin-top:10px;min-height:44px}
+</style><style id="jt-log2">
+.lg2-bar{display:flex;gap:6px;overflow-x:auto;margin:6px 0 10px;scrollbar-width:none}
+.lg2-chip{flex:none;padding:8px 11px;border-radius:999px;border:1px solid rgba(255,255,255,.16);background:transparent;color:#d5dbe5;font:600 13px Manrope,system-ui,sans-serif;cursor:pointer}
+.lg2-chip.on{background:#e6ebf2;color:#0b0e14;border-color:#e6ebf2}
+.lg2-arch{border:0;background:none;color:#8ec5f5;font:600 14px Manrope,system-ui,sans-serif;padding:4px 0;cursor:pointer}
+.lg2-day{margin:22px 2px 8px;color:var(--mute,#9aa6b8);font:700 13px Manrope,system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase}
+.lg2-card{border:1px solid rgba(255,255,255,.12);border-radius:18px;overflow:hidden;background:rgba(255,255,255,.02)}
+.lg2-row{display:flex;gap:14px;padding:14px 16px}
+.lg2-row+.lg2-row{border-top:1px solid rgba(255,255,255,.08)}
+.lg2-ic{flex:none;width:36px;height:36px;border-radius:11px;display:grid;place-items:center}
+.lg2-ic.k-in{background:rgba(61,220,151,.12);color:#3ddc97}.lg2-ic.k-out{background:rgba(255,107,107,.12);color:#ff7b7b}.lg2-ic.k-mv{background:rgba(142,197,245,.12);color:#8ec5f5}.lg2-ic.k-ed{background:rgba(255,255,255,.07);color:#b8c4d6}
+.lg2-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.lg2-h{display:flex;align-items:baseline;gap:10px}
+.lg2-h b{flex:1;min-width:0;font:800 16px Manrope,system-ui,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lg2-tm{flex:none;color:var(--mute,#9aa6b8);font-size:13px;font-variant-numeric:tabular-nums}
+.lg2-s{color:var(--mute,#9aa6b8);font-size:13.5px}
+.lg2-n{color:#e6ebf2;font-size:14.5px}
+.lg2-p{align-self:flex-start;margin-top:3px;padding:3px 9px;border-radius:8px;background:rgba(255,255,255,.06);color:#d5dbe5;font-size:12.5px}
+.lg2-ret{margin-top:8px;min-height:38px;font-size:14px}
+.lg2-ok{color:#3ddc97;font-size:13px;margin-top:4px}
+.lg2-exp{margin-top:26px;border:1px solid rgba(255,255,255,.12);border-radius:18px;padding:0 16px}
+.lg2-exp summary{list-style:none;display:flex;justify-content:space-between;align-items:center;padding:16px 0;font:700 16px Manrope,system-ui,sans-serif;cursor:pointer}
+.lg2-exp summary::-webkit-details-marker{display:none}
+.lg2-exp summary span{font-size:22px;opacity:.5;transition:transform .2s}
+.lg2-exp[open] summary span{transform:rotate(90deg)}
+.lg2-exp .box.jt-data{border:0;padding:0 0 16px;margin:0;background:none}
+.lg2-exp .box.jt-data h3{display:none}
 </style></body>
 </html>
