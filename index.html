@@ -12122,7 +12122,7 @@ async function operation(action){
 }
 
 /* навигация */
-function go(view,arg){if(view==='box'&&(st.view!=='box'||st.arg!==arg)){boxTab='bags';boxQuery='';boxLog=null;boxLoad++}if(view==='list')resultLimit=50;if(view!=='item')st.justAdded=null;if(view!==st.view||arg!==st.arg)st.prev={view:st.view,arg:st.arg};st.view=view;st.arg=arg;render();window.scrollTo(0,0)}
+function go(view,arg){if(pick&&(view!==st.view||arg!==st.arg)){pick=null;pickBar()}if(view==='box'&&(st.view!=='box'||st.arg!==arg)){boxTab='bags';boxQuery='';boxLog=null;boxLoad++}if(view==='list')resultLimit=50;if(view!=='item')st.justAdded=null;if(view!==st.view||arg!==st.arg)st.prev={view:st.view,arg:st.arg};st.view=view;st.arg=arg;render();window.scrollTo(0,0)}
 const tabOf=v=>({home:'home',box:'home',item:'home',form:'home',list:'list',log:'log',labels:'labels'})[v];
 function render(){
   tileObserver?.disconnect();
@@ -12256,7 +12256,7 @@ function partThumb(name){
   const kind=[[/болт|\bbolt/i,'bolt'],[/шайб|washer/i,'washer'],[/гайк|гайка|\bnut/i,'nut']].find(([pattern])=>pattern.test(name||''));
   return kind ? '<span aria-hidden="true" class="part-thumb '+kind[1]+'"></span>' : '';
 }
-function card(i,showLoc){return `<button class="card" data-item="${esc(i.id)}">${partThumb(i.name)}<span class="ct"><b>${esc(i.pn||i.name)}</b><small>${esc(i.pn?i.name+' · '+i.code:i.code)}${showLoc?` · <span class="sq">${esc(locName(i.loc))}</span>`:''}</small></span><span class="q"><b>${esc(i.qty)} ${esc(i.unit||'шт')}</b>${isLow(i)?'<small>На исходе</small>':''}</span><span class="go">${ARR}</span></button>`}
+function card(i,showLoc){const pk=pick&&pick.has(i.id);return `<button class="card${pick?' picking':''}${pk?' picked':''}" data-item="${esc(i.id)}"${pick?` aria-pressed="${pk}"`:''}>${pick?'<span class="pk"></span>':''}${partThumb(i.name)}<span class="ct"><b>${esc(i.pn||i.name)}</b><small>${esc(i.pn?i.name+' · '+i.code:i.code)}${showLoc?` · <span class="sq">${esc(locName(i.loc))}</span>`:''}</small></span><span class="q"><b>${esc(i.qty)} ${esc(i.unit||'шт')}</b>${isLow(i)?'<small>На исходе</small>':''}</span>${pick?'':`<span class="go">${ARR}</span>`}</button>`}
 function binTools(b,origin){
   const base=b||origin||{},suffix=b?'move':'create';
   return `<details class="bin-tools"><summary>${b?(b.rack?'Переместить лоток':'Вернуть на стеллаж'):(origin?'Добавить новый лоток':'Добавить лоток')}</summary>
@@ -12351,7 +12351,7 @@ function box(l){const b=bins[l];if(!b)return home();const its=all().filter(i=>i.
     <button class="btn" data-box-management>${actionIcon('M12 3v3 M12 18v3 M3 12h3 M18 12h3 M5.6 5.6l2.1 2.1 M16.3 16.3l2.1 2.1 M18.4 5.6l-2.1 2.1 M7.7 16.3l-2.1 2.1 M9 12a3 3 0 1 0 6 0 3 3 0 0 0-6 0')}Управление</button>
   </div>
   <div class="jt-box-tabs">${[['bags','Пакеты ('+its.length+')'],['history','История'],['info','Инфо']].map(([k,label])=>`<button class="btn" data-boxtab="${k}" aria-pressed="${boxTab===k}">${label}</button>`).join('')}</div>
-  ${boxTab==='history'?boxEvents(l):boxTab==='info'?`<div class="box"><b>${esc(addr(b))}</b><p>${esc(addrLong(b))}</p><p>${b.rack?'На стеллаже':'Вне стеллажа'}</p></div>`:`<div class="box-section-title"><h2>Содержимое</h2><span>${its.length} ${plural(its.length,'пакет','пакета','пакетов')}</span></div><label class="search"><input id="box-query" type="search" placeholder="Поиск в этом лотке" aria-label="Поиск в этом лотке" value="${esc(boxQuery)}"></label><div id="box-items">${boxRows(l)}</div>`}
+  ${boxTab==='history'?boxEvents(l):boxTab==='info'?`<div class="box"><b>${esc(addr(b))}</b><p>${esc(addrLong(b))}</p><p>${b.rack?'На стеллаже':'Вне стеллажа'}</p></div>`:`<div class="box-section-title"><h2>Содержимое</h2><span>${its.length} ${plural(its.length,'пакет','пакета','пакетов')}${its.length&&!pick?' <button type="button" class="linkbtn" data-pick>· Выбрать несколько</button>':''}</span></div><label class="search"><input id="box-query" type="search" placeholder="Поиск в этом лотке" aria-label="Поиск в этом лотке" value="${esc(boxQuery)}"></label><div id="box-items">${boxRows(l)}</div>`}
   ${boxActions(b)}`}
 function item(id){const i=st.items[id];if(!i)return home();
   let mv='';if(st.pending===id){mv='<button class="btn pri wide" data-scan-target>Сканировать QR лотка</button><p class="note">Или выбери лоток вручную</p><div class="mini">';for(const b of everyBin()){mv+=`<button class="btn" data-to="${b.key}">${locName(b.key)}</button>`;}mv+='</div>'}
@@ -12407,7 +12407,7 @@ function searchResults(){
 function list(){
   return `<h1>Список</h1><p class="sub">Все пакеты на стеллаже</p>
   <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><input id="lq" placeholder="Поиск по P/N или адресу" value="${esc(st.q)}" autocomplete="off"></div>
-  <div class="tools"><label class="check"><input type="checkbox" id="lowOnly"${st.low?' checked':''}>Только на исходе</label><button class="btn pri" data-new="" style="margin-left:auto">+ Принять пакет</button></div>
+  <div class="tools"><label class="check"><input type="checkbox" id="lowOnly"${st.low?' checked':''}>Только на исходе</label><button class="btn" data-pick style="margin-left:auto">Выбрать</button><button class="btn pri" data-new="">+ Принять пакет</button></div>
   <div id="lres">${searchResults()}</div>${groupNorms()}`}
 let logF='all';
 function logDay(t){const d=new Date(t),n=new Date(),y=new Date(n-864e5),k=x=>x.toDateString();if(k(d)===k(n))return 'Сегодня';if(k(d)===k(y))return 'Вчера';return d.toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:d.getFullYear()===n.getFullYear()?undefined:'numeric'})}
@@ -12631,6 +12631,28 @@ function handle(raw,fallbackSearch){const c=String(raw||'').trim();if(!c)return;
   if(hits.length>1)return go('matches',hits.map(i=>i.id));
   if(fallbackSearch){st.q=c;return go('list')}
   toast('Код не привязан — создай пакет');go('form',{ext:c,loc:''})}
+let pick=null,pickMove=null;
+function pickRefresh(){if(st.view==='box'){const el=$('#box-items');if(el)el.innerHTML=boxRows(st.arg);else render()}else if(st.view==='list'){const el=$('#lres');if(el)el.innerHTML=searchResults()}else render();
+  document.querySelectorAll('[data-pick]').forEach(b=>b.hidden=!!pick);pickBar()}
+function pickBar(){let bar=$('#jt-pick');if(!pick){bar?.remove();return}
+  if(!bar){bar=document.createElement('div');bar.id='jt-pick';document.body.append(bar)}
+  const n=pick.size;bar.innerHTML=`<b>Выбрано ${n}</b><button type="button" class="btn" data-pick-all>Все</button><button type="button" class="btn pri" data-pick-go ${n?'':'disabled'}>Перенести</button><button type="button" class="btn" data-pick-off aria-label="Отменить выбор">✕</button>`}
+function pickSheet(){const ids=[...pick],from=new Set(ids.map(id=>st.items[id]?.loc));
+  const list=everyBin().filter(b=>b.rack).sort((a,c)=>a.rack-c.rack||c.shelf-a.shelf||slotOf(a)-slotOf(c));
+  const rows=[...new Set(list.map(b=>b.rack+'-'+b.shelf))].map(k=>{const [r,sh]=k.split('-').map(Number);return `<div class="pk-row"><b>С${r} П${sh}</b>${list.filter(b=>b.rack===r&&b.shelf===sh).map(b=>`<button type="button" class="btn" data-pick-to="${esc(b.key)}" ${from.size===1&&from.has(b.key)?'disabled':''}>Л${slotOf(b)}</button>`).join('')}</div>`}).join('');
+  const d=document.createElement('div');d.className='jt-done';d.innerHTML=`<div class="jd-card pk-card"><h2>Куда перенести ${ids.length} ${plural(ids.length,'пакет','пакета','пакетов')}?</h2><button type="button" class="btn pri wide" data-pick-scan>Сканировать QR лотка</button><p class="note">или выбери лоток</p><div class="pk-grid">${rows}</div><button type="button" class="btn wide" data-pick-close>Отмена</button></div>`;
+  d.addEventListener('click',e=>{const t=e.target.closest('button');if(!t&&e.target!==d)return;if(e.target===d||t?.dataset.pickClose!==undefined){d.remove();return}
+    if(t.dataset.pickTo){d.remove();moveMany(ids,t.dataset.pickTo);return}
+    if(t.dataset.pickScan!==undefined){d.remove();pickMove=ids;openScanner()}});
+  document.body.append(d)}
+function moveMany(ids,l){if(!bins[l])return toast('Нет такого лотка');return operation(async()=>{const back=[];
+  for(const id of ids){const i=st.items[id];if(!i||i.loc===l)continue;const from=i.loc||'';const {item}=await commitStock(id,{type:'move',loc:l,from});st.items[id]=item;back.push([id,from])}
+  pick=null;pickBar();go('box',l);
+  undoBar('Перенесено '+back.length+' '+plural(back.length,'пакет','пакета','пакетов')+' в '+addr(bins[l]),async()=>{for(const [id,from] of back){const {item}=await commitStock(id,{type:'move',loc:from,from:l});st.items[id]=item}})})}
+document.addEventListener('click',e=>{const t=e.target.closest('[data-pick-all],[data-pick-go],[data-pick-off]');if(!t||!pick)return;
+  if(t.dataset.pickOff!==undefined){pick=null;return pickRefresh()}
+  if(t.dataset.pickAll!==undefined){const all=[...document.querySelectorAll('.card[data-item]')].map(c=>c.dataset.item);const on=all.every(id=>pick.has(id));all.forEach(id=>on?pick.delete(id):pick.add(id));return pickRefresh()}
+  if(pick.size)pickSheet()});
 function moveTo(id,l){const from=st.items[id]?.loc||'';return operation(async()=>{
   const {item}=await commitStock(id,{type:'move',loc:l});
   st.items[id]=item;st.pending=null;go('item',id);moveDone(item,from,l)
@@ -12655,7 +12677,7 @@ function stopCamera(){
   if(old){clearTimeout(old.timer);old.stream?.getTracks().forEach(track=>track.stop())}
   scanVideo.pause();scanVideo.srcObject=null;$('.jt-camera').classList.remove('live');$('#jt-camera-state').textContent='● Камера выключена';$('#jt-torch').disabled=true;$('#jt-torch').setAttribute('aria-pressed','false');
 }
-function dismissScanner(){moveBin=null;stopCamera();if(scanDialog.open)scanDialog.close()}
+function dismissScanner(){moveBin=null;pickMove=null;stopCamera();if(scanDialog.open)scanDialog.close()}
 let undoT=null;
 function undoBar(text,fn){let u=document.getElementById('jt-undo');if(!u){u=document.createElement('div');u.id='jt-undo';u.className='undo-bar';document.body.append(u)}
   u.innerHTML='<span></span><button type="button" class="btn">Отменить</button>';u.firstChild.textContent=text;u.classList.add('on');clearTimeout(undoT);
@@ -12702,6 +12724,7 @@ async function readScan(value){
   if(moveBin){const sh=raw.replace(/\s+/g,'').match(/^[СC](\d+)-?[ПP](\d+)$/i);
     if(!sh){scanNote.textContent=binByQR(raw)?'Это QR лотка. Наведи камеру на QR полки':'Нужен QR полки, например C1-P3';return}
     const key=moveBin;moveBin=null;dismissScanner();return moveBinTo(key,+sh[1],+sh[2])}
+  if(pickMove){const b=binByQR(raw);if(!b){scanNote.textContent='Нужен QR лотка, например C1-P3-L1';return}const ids=pickMove;pickMove=null;dismissScanner();return moveMany(ids,b.key)}
   if(st.view==='placement'&&batch){const run=batch;const message=await placeScan(raw,run);if(st.view==='placement'&&batch===run){scanNote.textContent=message;$('#jt-code').value=''}return}
   if(st.view==='countView'&&count){scanNote.textContent=countScan(raw);$('#jt-code').value='';return}
   if(st.pending && !/^[СC]\s*\d/i.test(raw)){scanNote.textContent='Пакет уже выбран. Наведи камеру на QR лотка.';return}
@@ -12714,7 +12737,7 @@ async function readScan(value){
 async function openScanner(){
   try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume&&actx.resume()}catch(e){}
   stopCamera();const active={stream:null,timer:null};session=active;seqUI();
-  $('#jt-scan-title').textContent=st.view==='returnView'?'QR пакета для возврата':st.view==='placement'?'Раскладка · '+(bins[batch.key]?addr(bins[batch.key]):'сканируй лоток'):st.view==='countView'?'Ревизия лотка':moveBin?'Переставить лоток · QR полки':st.pending?'QR нового лотка':'Сканировать QR';
+  $('#jt-scan-title').textContent=st.view==='returnView'?'QR пакета для возврата':st.view==='placement'?'Раскладка · '+(bins[batch.key]?addr(bins[batch.key]):'сканируй лоток'):st.view==='countView'?'Ревизия лотка':moveBin?'Переставить лоток · QR полки':pickMove?'Перенос '+pickMove.length+' · QR лотка':st.pending?'QR нового лотка':'Сканировать QR';
   $('#jt-code').value='';scanNote.textContent='Запрашиваем доступ к камере…';
   if(!scanDialog.open)scanDialog.showModal();
   if(!navigator.mediaDevices?.getUserMedia){scanNote.textContent='Камера недоступна здесь. Открой приложение по HTTPS в браузере или введи код ниже.';return}
@@ -12723,7 +12746,7 @@ async function openScanner(){
     if(session!==active){stream.getTracks().forEach(track=>track.stop());return}
     active.stream=stream;scanVideo.srcObject=stream;await scanVideo.play();if(session!==active)return;
     $('.jt-camera').classList.add('live');$('#jt-camera-state').textContent='● Камера активна';$('#jt-torch').disabled=!stream.getVideoTracks()[0]?.getCapabilities?.().torch;
-    scanNote.textContent=moveBin?'Наведи камеру на QR полки, куда ставишь лоток':st.pending?'Наведи камеру на QR нового лотка':'Наведи камеру на QR пакета или лотка';
+    scanNote.textContent=moveBin?'Наведи камеру на QR полки, куда ставишь лоток':pickMove?'Наведи камеру на QR лотка, куда переносишь':st.pending?'Наведи камеру на QR нового лотка':'Наведи камеру на QR пакета или лотка';
     try{const tr=stream.getVideoTracks()[0],cp=tr.getCapabilities?.()||{};if((cp.focusMode||[]).includes('continuous'))await tr.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
     let bd=null;try{if('BarcodeDetector' in window&&(await BarcodeDetector.getSupportedFormats()).includes('qr_code'))bd=new BarcodeDetector({formats:['qr_code']})}catch(e){bd=null}
     const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
@@ -12786,7 +12809,8 @@ document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)r
   if(d.back){st.pending=null;const [v,a]=d.back.split(':');return go(v,a)}
   if(d.cancel!==undefined){st.pending=null;return render()}
   if(d.box)return st.pending?moveTo(st.pending,d.box):go('box',d.box);
-  if(d.item)return go('item',d.item);
+  if(d.item){if(pick){pick.has(d.item)?pick.delete(d.item):pick.add(d.item);return pickRefresh()}return go('item',d.item)}
+  if('pick' in d){pick=new Set();return pickRefresh()}
   if('new' in d)return go('form',{loc:d.new});
   if(d.st){const n=$('#n');n.value=Math.max(Number(n.min),Number((Number(n.value)+Number(d.st)).toFixed(3)));return}
   if(d.out||d.in){const id=d.out||d.in,i=st.items[id],n=Number($('#n').value);if(!n||!validAmount(n,i.unit))return toast('Проверь количество');
@@ -13131,6 +13155,15 @@ app.addEventListener('touchend',function(e){if(!ok)return;ok=false;var t=e.chang
 .lg2-ret{margin-top:8px;min-height:38px;font-size:14px}
 .lg2-ok{color:#3ddc97;font-size:13px;margin-top:4px}
 .plank{position:relative}.shn{display:none}.home-rack .shn{display:block;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:0 5px;border-radius:3px;background:rgba(16,20,28,.72);color:rgba(230,235,242,.85);font:700 7.5px/1.5 Manrope,system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;pointer-events:none}
+.card.picking{position:relative}.card .pk{flex:0 0 24px;width:24px;height:24px;border-radius:7px;border:2px solid var(--mute);display:grid;place-items:center}
+.card.picked{border-color:var(--acc);background:rgba(142,197,245,.08)}.card.picked .pk{background:var(--acc);border-color:var(--acc)}.card.picked .pk::after{content:"";width:10px;height:6px;border:solid #10141c;border-width:0 0 3px 3px;transform:rotate(-45deg) translate(1px,-1px)}
+body:has(#jt-pick) #app{padding-bottom:84px}
+.linkbtn{background:none;border:0;padding:0;color:var(--acc);font:inherit;font-weight:700;cursor:pointer}
+#jt-pick{position:fixed;left:12px;right:12px;bottom:calc(104px + env(safe-area-inset-bottom));z-index:45;display:flex;align-items:center;gap:8px;background:#1a2230;border:1px solid var(--acc);border-radius:14px;padding:8px 8px 8px 14px;box-shadow:0 10px 30px rgba(0,0,0,.5);max-width:640px;margin:0 auto}
+#jt-pick b{flex:1;min-width:0;white-space:nowrap}#jt-pick .btn{min-height:42px;padding:0 12px;width:auto}
+.pk-card h2{margin:0 0 14px;font-size:20px}.pk-grid{display:flex;flex-direction:column;gap:6px;margin:6px 0 14px;text-align:left}
+.pk-row{display:grid;grid-template-columns:52px repeat(6,minmax(0,1fr));gap:5px;align-items:center}.pk-row b{font-size:13px;color:var(--mute)}
+.pk-row .btn{min-height:40px;padding:0;font-size:14px}.pk-row .btn:disabled{opacity:.3}
 .sh-empty{grid-column:1/-1;align-self:center;text-align:center;font-size:12px;color:var(--dim);padding:10px 0;letter-spacing:.02em}
 .lg2-exp{margin-top:26px;border:1px solid rgba(255,255,255,.12);border-radius:18px;padding:0 16px}
 .lg2-exp summary{list-style:none;display:flex;justify-content:space-between;align-items:center;padding:16px 0;font:700 16px Manrope,system-ui,sans-serif;cursor:pointer}
