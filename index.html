@@ -12805,7 +12805,7 @@ const bagL=i=>({qr:'BAG-'+i.code,big:i.pn||i.name,sub:[i.pn?i.name:'',i.sn?'S/N 
 const boxLabel=b=>({box:true,qr:b.code,big:b.rack?`С${b.rack} П${b.shelf} Л${slotOf(b)}`:b.code,sub:b.rack?`Стеллаж ${b.rack} · Полка ${b.shelf} · Лоток ${slotOf(b)}`:'Вне стеллажа',code:b.code,bx:b.key,grp:b.rack?b.rack+'-'+b.shelf:'out'});
 function qrDraw(x,text,left,top,size){
   const q=qrcode(0,'M');q.addData(text);q.make();
-  const n=q.getModuleCount(),step=Math.floor(size/(n+8));
+  const n=q.getModuleCount(),step=Math.floor(size/(n+4));
   const pad=Math.floor((size-step*n)/2);x.fillStyle='#000';
   for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(q.isDark(r,c))x.fillRect(left+pad+c*step,top+pad+r*step,step,step);
 }
@@ -12827,10 +12827,10 @@ function paintLabel(cv,b){
         x.fillText(text,dx,dy,width);
       };
       print(b.shelfLabel?'ПОЛКА':b.box?'ЛОТОК':b.hasPn?'PART NUMBER':'НАИМЕНОВАНИЕ',22,130,17,'bold',295);
-      print(b.big,21,190,52,'bold',295);
-      if(b.sub)print(b.sub,23,232,26,'normal',295);
-      qrDraw(x,b.qr,319,90,207);
-      x.textAlign='center';print(b.box?'КОД ЛОТКА':b.code,423,309,b.box?16:26,'bold',190);x.textAlign='left';
+      print(b.big,21,190,52,'bold',278);
+      if(b.sub)print(b.sub,23,232,26,'normal',278);
+      print(b.box?'Код лотка '+b.code:b.code,23,300,24,'bold',278);
+      qrDraw(x,b.qr,293,88,238);
   return cv;
 }
 function drawSheets(labels){
