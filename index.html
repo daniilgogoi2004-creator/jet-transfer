@@ -12163,19 +12163,19 @@ const back=(txt,act)=>`<button class="back" data-back="${act}">${BACK}${esc(txt)
 
 let rackMeta={};try{rackMeta=JSON.parse(localStorage.getItem('jt-racks')||'{}')||{}}catch(e){}
 let rackEdit=null;
-function rackDims(r){const list=everyBin().filter(b=>b.rack===r);return {p:Math.max(0,...list.map(b=>b.shelf)),n:Math.max(0,...list.map(slotOf))}}
+function rackDims(r){const list=everyBin().filter(b=>b.rack===r);return {p:Math.max(Number(rackMeta[r]?.p)||0,...list.map(b=>b.shelf)),n:Math.max(0,...list.map(slotOf))}}
 function shelfCounts(r){const m={};everyBin().filter(b=>b.rack===r).forEach(b=>{m[b.shelf]=Math.max(m[b.shelf]||0,slotOf(b))});return m}
-function shelfInputs(P,cur,def){let h='';for(let p=P;p>=1;p--)h+='<label class="rk-sh">Полка '+p+'<input type="number" min="1" max="12" required data-shelf="'+p+'" value="'+(cur[p]||def)+'"></label>';return h}
+function shelfInputs(P,cur,def){let h='';for(let p=P;p>=1;p--)h+='<label class="rk-sh">Полка '+p+'<input type="number" min="0" max="12" required data-shelf="'+p+'" value="'+(cur[p]??def)+'"></label>';return h}
 document.addEventListener('input',e=>{const f=e.target.closest?.('.rack-form');if(!f)return;
   if(e.target.id==='rk-p'){const P=Math.min(12,Math.max(1,Number(e.target.value)||1)),cur={};f.querySelectorAll('[data-shelf]').forEach(i=>cur[i.dataset.shelf]=i.value);f.querySelector('#rk-shelves').innerHTML=shelfInputs(P,cur,f.querySelector('#rk-all').value||6)}
   if(e.target.id==='rk-all'&&e.target.value)f.querySelectorAll('[data-shelf]').forEach(i=>i.value=e.target.value)});
 function rackForm(r,isNew){const d=isNew?{p:5,n:6}:rackDims(r),m=rackMeta[r]||{};return `<form class="rack-form box" data-rack="${r}" data-new="${isNew?1:''}"><h3>${isNew?'Новый стеллаж '+r:'Настройка стеллажа '+r}</h3>
   <div class="field"><label for="rk-place">Где стоит</label><input id="rk-place" name="place" maxlength="80" placeholder="Например: Ангар 2, левая стена" value="${esc(m.place||'')}"></div>
-  <div class="f2"><div class="field"><label for="rk-p">Полок</label><input id="rk-p" name="p" type="number" min="1" max="12" required value="${d.p||5}"></div><div class="field"><label for="rk-all">Всем полкам, лотков</label><input id="rk-all" type="number" min="1" max="12" placeholder="${d.n||6}"></div></div>
+  <div class="f2"><div class="field"><label for="rk-p">Полок</label><input id="rk-p" name="p" type="number" min="1" max="12" required value="${d.p||5}"></div><div class="field"><label for="rk-all">Всем полкам, лотков</label><input id="rk-all" type="number" min="0" max="12" placeholder="${d.n||6}"></div></div>
   <div id="rk-shelves" class="rk-shelves">${shelfInputs(d.p||5,isNew?{}:shelfCounts(r),d.n||6)}</div>
   <p class="note">Лишние лотки снимаются со стеллажа только если они пустые. Новые лотки сразу попадут в очередь на печать этикеток.</p>
   <div class="row2"><button type="button" class="btn" data-rack-cancel>Отмена</button><button class="btn pri">Сохранить</button></div></form>`}
-async function applyRack(r,P,Ns,place){const N=Math.max(...Ns);
+async function applyRack(r,P,Ns,place){
   if(st.db)throw Error('Настройка стеллажей в общей базе пока недоступна');
   const used=new Set(Object.values(st.items||{}).map(i=>i.loc).filter(Boolean));
   const fresh=()=>Array.from(crypto.getRandomValues(new Uint8Array(5)),v=>v.toString(16).padStart(2,'0')).join('').toUpperCase();
@@ -12184,10 +12184,10 @@ async function applyRack(r,P,Ns,place){const N=Math.max(...Ns);
     const layout={...initialBins(),...JSON.parse(localStorage.getItem('jt-bins')||'{}')};
     const mine=Object.values(layout).filter(b=>b.rack===r);
     for(const b of mine){if(b.shelf>P||slotOf(b)>(Ns[b.shelf-1]||0)){if(used.has(b.key)){kept++;continue}layout[b.key]={...b,last:addr(b),rack:0,shelf:0,slot:0};removed++}}
-    for(let p=1;p<=P;p++)for(let n=1;n<=Ns[p-1];n++){if(Object.values(layout).some(b=>b.rack===r&&b.shelf===p&&slotOf(b)===n))continue;const k='X'+fresh();layout[k]={key:k,code:newCode(layout,r,p,n,k),rack:r,shelf:p,slot:n};qbox.add(k);added++}
+    for(let p=1;p<=P;p++)for(let n=1;n<=Ns[p-1];n++){if(Object.values(layout).some(b=>b.rack===r&&b.shelf===p&&slotOf(b)===n))continue;const old=Object.values(layout).find(b=>!b.rack&&b.code===qrAddr(r,p,n));if(old){layout[old.key]={...old,rack:r,shelf:p,slot:n};added++;continue}const k='X'+fresh();layout[k]={key:k,code:newCode(layout,r,p,n,k),rack:r,shelf:p,slot:n};qbox.add(k);added++}
     localStorage.setItem('jt-bins',JSON.stringify(layout));bins=layout;
   });
-  rackMeta[r]={...(rackMeta[r]||{}),place:place.trim()};localStorage.setItem('jt-racks',JSON.stringify(rackMeta));
+  rackMeta[r]={...(rackMeta[r]||{}),place:place.trim(),p:P};localStorage.setItem('jt-racks',JSON.stringify(rackMeta));
   if(added)await saveQ();st.sheets=[];
   return {added,removed,kept};
 }
@@ -12197,13 +12197,14 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-rack-edit]
   else rackEdit=null;
   render();setTimeout(()=>document.querySelector('.rack-form')?.scrollIntoView({block:'center',behavior:'smooth'}),60)});
 document.addEventListener('submit',e=>{const f=e.target;if(!f.matches('.rack-form'))return;e.preventDefault();
-  const r=Number(f.dataset.rack),P=Math.min(12,Math.max(1,Number(f.elements.p.value)||1)),Ns=Array.from({length:P},(_,i)=>Math.min(12,Math.max(1,Number(f.querySelector('[data-shelf="'+(i+1)+'"]')?.value)||6)));
+  const r=Number(f.dataset.rack),P=Math.min(12,Math.max(1,Number(f.elements.p.value)||1)),Ns=Array.from({length:P},(_,i)=>{const v=f.querySelector('[data-shelf="'+(i+1)+'"]')?.value;return v===''||v==null?6:Math.min(12,Math.max(0,Math.round(Number(v))||0))});
   operation(async()=>{const x=await applyRack(r,P,Ns,f.elements.place.value);const N=new Set(Ns).size===1?Ns[0]:'разное';rackEdit=null;render();
     toast('Стеллаж '+r+' сохранён'+(x.added?' · добавлено лотков: '+x.added:'')+(x.removed?' · снято: '+x.removed:'')+(x.kept?' · не сняты (не пустые): '+x.kept:''))})});
 function rack(r,shelves,counts){let h=`<div class="rack"><span class="up l"></span><span class="up r"></span><div class="in"><div class="plank"></div>`;
-  const cols=Math.max(1,...[...shelves.values()].map(l=>Math.max(0,...l.map(slotOf))));for(let p=Math.max(1,...shelves.keys());p>=1;p--){h+=`<div class="sh"><span class="n">${p}</span><div class="bins" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">`;
+  const cols=Math.max(BOXES,...[...shelves.values()].map(l=>Math.max(0,...l.map(slotOf))));for(let p=Math.max(1,...shelves.keys());p>=1;p--){h+=`<div class="sh"><span class="n">${p}</span><div class="bins" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">`;
     for(const b of (shelves.get(p)||[]).sort((a,c)=>slotOf(a)-slotOf(c))){const l=b.key,total=counts.get(l)?.total||0,low=counts.get(l)?.low;
       h+=`<button class="bin" title="${esc(addr(b))}" data-box="${l}" aria-label="Лоток ${locName(l)}, пакетов ${total}"><i></i><small class="bin-code">Л${slotOf(b)}</small>${total?`<span class="bdg">${total}${low?'<em></em>':''}</span>`:''}</button>`}
+    if(!(shelves.get(p)||[]).length)h+=`<span class="sh-empty">Пустая полка · QR С${r}-П${p}</span>`;
     h+=`</div><div class="plank"></div></div>`}
   return h+'</div></div>'}
 document.addEventListener('input',event=>{
@@ -12230,6 +12231,7 @@ function home(){
     if(!racks.has(b.rack))racks.set(b.rack,new Map());
     const shelves=racks.get(b.rack);if(!shelves.has(b.shelf))shelves.set(b.shelf,[]);shelves.get(b.shelf).push(b);
   }
+  for(const [k,m] of Object.entries(rackMeta)){const r=Number(k),P=Number(m?.p)||0;if(!r||!P)continue;if(!racks.has(r))racks.set(r,new Map());const sh=racks.get(r);for(let p=1;p<=P;p++)if(!sh.has(p))sh.set(p,[])}
   return `<div class="home-layout"><section class="home-start"><h1>Склад запчастей</h1>
   <div class="stats"><div class="stat"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M3 9l5-5h8l5 5v11H3z M3 9h18 M12 4v9"/></svg><b>${a.length}</b><span>${plural(a.length,'пакет','пакета','пакетов')}</span></div><div class="stat"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M3 5h18v4H3z M5 9v11h14V9"/></svg><b>${boxes}</b><span>${plural(boxes,'лоток','лотка','лотков')}</span></div><div class="stat${low?' w':''}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3L2 21h20z M12 9v5 M12 17v.5"/></svg><b>${low}</b><span>на исходе</span></div></div>
   <button class="scan" type="button" data-open-scanner><span class="ic"><svg viewBox="0 0 32 32" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M4 11V5h6M22 5h6v6M28 21v6h-6M10 27H4v-6"/><rect x="11" y="11" width="4" height="4" fill="#fff" stroke="none"/><rect x="17" y="11" width="4" height="4" fill="#fff" stroke="none"/><rect x="11" y="17" width="4" height="4" fill="#fff" stroke="none"/><rect x="17" y="17" width="4" height="4" fill="#fff" stroke="none"/></svg></span><span class="tx">Сканировать QR</span><span class="go">${ARR}</span></button>
@@ -12267,6 +12269,7 @@ function boxActions(b){
   const key=esc(b.key);
   return `<details class="bin-tools box-management" id="box-management"><summary>Управление лотком</summary>
     <div class="management-grid">
+      <button class="btn pri" data-move-bin="${key}">Переставить: скан QR полки</button>
       <button class="btn" data-qbox="${key}">${qbox.has(b.key)?'Убрать этикетку из очереди':'Добавить этикетку в очередь'}</button>
       ${b.rack?`<button class="btn" data-detach="${key}">Снять со стеллажа</button>`:''}
       ${binTools(b)}
@@ -12278,6 +12281,13 @@ function assignBin(b,layout){
   let slot=prior&&prior.rack===b.rack&&prior.shelf===b.shelf?slotOf(prior):1;
   while(used.has(slot))slot++;
   return {...b,slot:b.rack?slot:0};
+}
+let moveBin=null;
+async function moveBinTo(key,r,s){const b=bins[key];if(!b)return;
+  if(b.rack===r&&b.shelf===s)return toast('Лоток уже на полке С'+r+'-П'+s);
+  const nb={...b,rack:r,shelf:s,slot:nextSlot(r,s,b.key)};if(!nb.code||!/^C\d/.test(nb.code))nb.code=newCode(bins,r,s,nb.slot,nb.key);
+  const from=b.rack?addr(b):'Без места';
+  if(await saveBin(nb)){vib();toast('Лоток переставлен: '+from+' → '+addr(bins[key])+'. QR лотка тот же')}
 }
 async function saveBin(b){
   try{
@@ -12645,7 +12655,7 @@ function stopCamera(){
   if(old){clearTimeout(old.timer);old.stream?.getTracks().forEach(track=>track.stop())}
   scanVideo.pause();scanVideo.srcObject=null;$('.jt-camera').classList.remove('live');$('#jt-camera-state').textContent='● Камера выключена';$('#jt-torch').disabled=true;$('#jt-torch').setAttribute('aria-pressed','false');
 }
-function dismissScanner(){stopCamera();if(scanDialog.open)scanDialog.close()}
+function dismissScanner(){moveBin=null;stopCamera();if(scanDialog.open)scanDialog.close()}
 let undoT=null;
 function undoBar(text,fn){let u=document.getElementById('jt-undo');if(!u){u=document.createElement('div');u.id='jt-undo';u.className='undo-bar';document.body.append(u)}
   u.innerHTML='<span></span><button type="button" class="btn">Отменить</button>';u.firstChild.textContent=text;u.classList.add('on');clearTimeout(undoT);
@@ -12689,6 +12699,9 @@ async function readScan(value){
     catch(e){scanNote.textContent=e.message}
     return
   }
+  if(moveBin){const sh=raw.replace(/\s+/g,'').match(/^[СC](\d+)-?[ПP](\d+)$/i);
+    if(!sh){scanNote.textContent=binByQR(raw)?'Это QR лотка. Наведи камеру на QR полки':'Нужен QR полки, например C1-P3';return}
+    const key=moveBin;moveBin=null;dismissScanner();return moveBinTo(key,+sh[1],+sh[2])}
   if(st.view==='placement'&&batch){const run=batch;const message=await placeScan(raw,run);if(st.view==='placement'&&batch===run){scanNote.textContent=message;$('#jt-code').value=''}return}
   if(st.view==='countView'&&count){scanNote.textContent=countScan(raw);$('#jt-code').value='';return}
   if(st.pending && !/^[СC]\s*\d/i.test(raw)){scanNote.textContent='Пакет уже выбран. Наведи камеру на QR лотка.';return}
@@ -12701,7 +12714,7 @@ async function readScan(value){
 async function openScanner(){
   try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume&&actx.resume()}catch(e){}
   stopCamera();const active={stream:null,timer:null};session=active;seqUI();
-  $('#jt-scan-title').textContent=st.view==='returnView'?'QR пакета для возврата':st.view==='placement'?'Раскладка · '+(bins[batch.key]?addr(bins[batch.key]):'сканируй лоток'):st.view==='countView'?'Ревизия лотка':st.pending?'QR нового лотка':'Сканировать QR';
+  $('#jt-scan-title').textContent=st.view==='returnView'?'QR пакета для возврата':st.view==='placement'?'Раскладка · '+(bins[batch.key]?addr(bins[batch.key]):'сканируй лоток'):st.view==='countView'?'Ревизия лотка':moveBin?'Переставить лоток · QR полки':st.pending?'QR нового лотка':'Сканировать QR';
   $('#jt-code').value='';scanNote.textContent='Запрашиваем доступ к камере…';
   if(!scanDialog.open)scanDialog.showModal();
   if(!navigator.mediaDevices?.getUserMedia){scanNote.textContent='Камера недоступна здесь. Открой приложение по HTTPS в браузере или введи код ниже.';return}
@@ -12710,7 +12723,7 @@ async function openScanner(){
     if(session!==active){stream.getTracks().forEach(track=>track.stop());return}
     active.stream=stream;scanVideo.srcObject=stream;await scanVideo.play();if(session!==active)return;
     $('.jt-camera').classList.add('live');$('#jt-camera-state').textContent='● Камера активна';$('#jt-torch').disabled=!stream.getVideoTracks()[0]?.getCapabilities?.().torch;
-    scanNote.textContent=st.pending?'Наведи камеру на QR нового лотка':'Наведи камеру на QR пакета или лотка';
+    scanNote.textContent=moveBin?'Наведи камеру на QR полки, куда ставишь лоток':st.pending?'Наведи камеру на QR нового лотка':'Наведи камеру на QR пакета или лотка';
     try{const tr=stream.getVideoTracks()[0],cp=tr.getCapabilities?.()||{};if((cp.focusMode||[]).includes('continuous'))await tr.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
     let bd=null;try{if('BarcodeDetector' in window&&(await BarcodeDetector.getSupportedFormats()).includes('qr_code'))bd=new BarcodeDetector({formats:['qr_code']})}catch(e){bd=null}
     const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
@@ -12745,7 +12758,7 @@ $('#jt-photo').onclick=()=>$('#jt-photo-file').click();
 $('#jt-photo-file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;stopCamera();try{const img=await createImageBitmap(f);const k=Math.min(1,1800/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.width*k));c.height=Math.max(1,Math.round(img.height*k));const ctx=c.getContext('2d');ctx.drawImage(img,0,0,c.width,c.height);img.close();const r=jsQR(ctx.getImageData(0,0,c.width,c.height).data,c.width,c.height,{inversionAttempts:'attemptBoth'});if(!scanDialog.open)return;if(r)await readScan(r.data);else scanNote.textContent='QR-код на фото не найден. Выберите другое фото или введите код.'}catch(err){scanNote.textContent='Не удалось открыть фото. Попробуйте другое изображение.'}};
 $('#jt-retry').onclick=openScanner;
 $('#jt-manual').onsubmit=e=>{e.preventDefault();readScan($('#jt-code').value)};
-scanDialog.addEventListener('cancel',stopCamera);
+scanDialog.addEventListener('cancel',()=>{moveBin=null;stopCamera()});
 scanDialog.addEventListener('close',()=>{if(!scanDialog.open)stopCamera()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&scanDialog.open)dismissScanner()});
 window.addEventListener('pagehide',dismissScanner);
@@ -12767,6 +12780,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)r
   if('countStart' in d)return beginCount(d.countStart);
   if('countFinish' in d)return operation(finishCount);
   if(d.openScanner!==undefined)return openScanner();
+  if(d.moveBin){if(!bins[d.moveBin])return;moveBin=d.moveBin;return openScanner()}
   if(d.detach)return saveBin({...bins[d.detach],last:addr(bins[d.detach]),rack:null,shelf:null});
   if(d.nav){st.pending=null;return go(d.nav)}
   if(d.back){st.pending=null;const [v,a]=d.back.split(':');return go(v,a)}
@@ -12790,7 +12804,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)r
   if(d.edit)return go('form',{id:d.edit});
   if(d.del){if(d.sure){const loc=st.items[d.del].loc;return operation(async()=>{await commitStock(d.del,{type:'delete'});delete st.items[d.del];toast('Пакет удалён');go('box',loc)})}
     t.dataset.sure='1';t.textContent='Нажми ещё раз, чтобы удалить';return}
-  if(d.shelfLabels){const r=Number(d.shelfLabels),last=Math.max(SHELVES,...everyBin().filter(b=>b.rack===r).map(b=>b.shelf));return openPreview(Array.from({length:last},(_,i)=>{const code='С'+r+'-П'+(i+1);return {shelfLabel:true,big:code,qr:'C'+r+'-P'+(i+1),sub:'Стеллаж '+r+' · Полка '+(i+1),code}}),0,true)}
+  if(d.shelfLabels){const r=Number(d.shelfLabels),last=rackDims(r).p||SHELVES;return openPreview(Array.from({length:last},(_,i)=>{const code='С'+r+'-П'+(i+1);return {shelfLabel:true,big:code,qr:'C'+r+'-P'+(i+1),sub:'Стеллаж '+r+' · Полка '+(i+1),code}}),0,true)}
   if(d.boxlabel)return openPreview([boxLabel(bins[d.boxlabel])]);
   if(d.itemlabel)return openPreview([bagL(st.items[d.itemlabel])],0,true);
   if('backup' in d)return operation(exportBackup);
@@ -13116,6 +13130,7 @@ app.addEventListener('touchend',function(e){if(!ok)return;ok=false;var t=e.chang
 .lg2-p{align-self:flex-start;margin-top:3px;padding:3px 9px;border-radius:8px;background:rgba(255,255,255,.06);color:#d5dbe5;font-size:12.5px}
 .lg2-ret{margin-top:8px;min-height:38px;font-size:14px}
 .lg2-ok{color:#3ddc97;font-size:13px;margin-top:4px}
+.sh-empty{grid-column:1/-1;align-self:center;text-align:center;font-size:12px;color:var(--dim);padding:10px 0;letter-spacing:.02em}
 .lg2-exp{margin-top:26px;border:1px solid rgba(255,255,255,.12);border-radius:18px;padding:0 16px}
 .lg2-exp summary{list-style:none;display:flex;justify-content:space-between;align-items:center;padding:16px 0;font:700 16px Manrope,system-ui,sans-serif;cursor:pointer}
 .lg2-exp summary::-webkit-details-marker{display:none}
