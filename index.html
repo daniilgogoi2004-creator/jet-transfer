@@ -12411,7 +12411,7 @@ function log(){const src=archive||st.log.slice(0,300);
   <button class="lg2-arch" data-issue-archive>${archive?'← Последние операции':'Все списания за всё время ›'}</button>
   ${rows.length?[...days].map(([d,list])=>`<div class="lg2-day">${esc(d)}</div><div class="lg2-card">${list.map(e=>{const k=K[e.act]||['Операция','ed','M12 12h.01'],it=st.items[e.code],pn=it&&it.pn,place=bins[e.loc]?boxShort(e.loc):(e.place||legacyPlace(e.loc)||''),ii=issueInfo(e);
     return `<div class="lg2-row"><span class="lg2-ic k-${k[1]}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="${k[2]}"/></svg></span><div class="lg2-tx"><div class="lg2-h"><b>${esc(pn||e.name)}</b><span class="lg2-tm">${esc(new Date(e.t).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}))}</span></div><div class="lg2-s">${pn?esc(e.name):esc(k[0])}</div>${e.note?`<div class="lg2-n">${esc(e.note)}</div>`:''}${place?`<div class="lg2-p">${esc(place)}</div>`:''}${ii&&e.id?(ii.remaining?'<button class="btn lg2-ret" data-return-issue="'+esc(e.id)+'">Вернуть · доступно '+ii.remaining+' '+esc(ii.unit)+'</button>':'<small class="lg2-ok">Возвращено полностью</small>'):''}</div></div>`}).join('')}</div>`).join(''):'<div class="empty">'+(logF==='all'?'Журнал пуст. Здесь появится каждая операция.':'Таких операций пока нет')+'</div>'}
-  <details class="lg2-exp"><summary>Выгрузка и резервная копия<span aria-hidden="true">›</span></summary><div class="box jt-data"><h3>Выгрузка и резервная копия</h3><div class="jt-dates"><label>С <input id="export-from" type="date"></label><label>По <input id="export-to" type="date"></label></div><button class="btn wide" data-xls>Скачать журнал в Excel</button><button class="btn wide" data-backup>Сохранить резервную копию склада</button><label class="btn wide jt-file">Загрузить позиции из Excel или CSV<input type="file" id="import-sheet" accept=".csv,.xlsx,.xls,text/csv" hidden></label><small class="note">Столбцы: Стеллаж, Полка, Лоток, Компонент (P/N), Наименование, Количество, Ед. Позиции добавятся к имеющимся; совпадение P/N в том же лотке увеличит количество.</small>${!sharedRequired&&!st.db?'<label class="btn wide jt-file">Восстановить склад из копии<input type="file" id="restore-stock" accept=".json" hidden></label><small class="note">Восстановление — только в пустой склад на этом устройстве</small>':''}</div></details>`}
+  <details class="lg2-exp"><summary>Выгрузка и резервная копия<span aria-hidden="true">›</span></summary><div class="box jt-data"><h3>Выгрузка и резервная копия</h3><div class="jt-dates"><label>С <input id="export-from" type="date"></label><label>По <input id="export-to" type="date"></label></div><button class="btn wide" data-xls>Скачать журнал в Excel</button><button class="btn wide" data-backup>Сохранить резервную копию склада</button><label class="btn wide jt-file">Загрузить позиции из Excel или CSV<input type="file" id="import-sheet" accept=".csv,.xlsx,.xls,text/csv" hidden></label><small class="note">Столбцы: Стеллаж, Полка, Лоток, Компонент (P/N), Наименование, Количество, Ед. Позиции добавятся к имеющимся; совпадение P/N в том же лотке увеличит количество.</small>${!sharedRequired&&!st.db?'<label class="btn wide jt-file">Восстановить склад из копии<input type="file" id="restore-stock" accept=".json" hidden></label><small class="note">Восстановление — только в пустой склад на этом устройстве</small><button class="btn wide red" data-wipe>Очистить склад</button><small class="note">Перед очисткой сохранится резервная копия. Лотки и QR-коды не меняются.</small>':''}</div></details>`}
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-logf]');if(!b)return;logF=b.dataset.logf;const m=document.querySelector('main')||document.body;render()});
 const gallery={kind:'bags',query:'',onlyNew:false,choosing:false,chosen:new Set()};
 let preview=null;
@@ -12794,6 +12794,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)r
   if(d.boxlabel)return openPreview([boxLabel(bins[d.boxlabel])]);
   if(d.itemlabel)return openPreview([bagL(st.items[d.itemlabel])],0,true);
   if('backup' in d)return operation(exportBackup);
+  if('wipe' in d)return operation(wipeStock);
   if(d.xls!==undefined)return operation(xls);
 });
 
@@ -12876,7 +12877,14 @@ async function exportBackup(){
     ({stock,layout,queue}=await navigator.locks.request(LS,()=>navigator.locks.request('jt-bins',()=>({stock:readStock(),layout:{...initialBins(),...JSON.parse(localStorage.getItem('jt-bins')||'{}')},queue:JSON.parse(localStorage.getItem('jt-qbox')||'[]')}))));
   }
   const json=JSON.stringify({format:'jet-transfer-stock-1',created:now(),stock,bins:layout,queue,purchaseRules:rules});
-  if(await saveFile('Jet-Transfer-backup.json',new Blob([json],{type:'application/json'})))toast('Копия сохранена')
+  const ok=await saveFile('Jet-Transfer-backup.json',new Blob([json],{type:'application/json'}));if(ok)toast('Копия сохранена');return ok
+}
+async function wipeStock(){
+  if(sharedRequired||st.db)throw Error('Очистка доступна только в локальной базе');
+  if(!await askConfirm('Очистить склад?','Удалятся все пакеты, журнал и очередь печати. Стеллажи, лотки и их QR-коды останутся. Сначала сохранится резервная копия.','Очистить'))return;
+  if(!await exportBackup())throw Error('Копия не сохранена — склад не очищен');
+  await navigator.locks.request(LS,()=>{const old=readStock();localStorage.setItem(LS,JSON.stringify({items:{},log:[],sequence:old.sequence}));localStorage.setItem('jt-qbox','[]')});
+  st.items={};st.log=[];qbox=new Set();go('home');toast('Склад очищен')
 }
 function validateBackup(v){
   const plain=x=>x&&typeof x==='object'&&!Array.isArray(x);
