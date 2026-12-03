@@ -12828,7 +12828,7 @@ function paintLabel(cv,b){
       };
       print(b.shelfLabel?'ПОЛКА':b.box?'ЛОТОК':b.hasPn?'PART NUMBER':'НАИМЕНОВАНИЕ',22,130,17,'bold',295);
       print(b.big,21,190,52,'bold',278);
-      if(b.sub)print(b.sub,23,232,26,'normal',278);
+      if(b.sub)print(b.sub,23,232,26,'normal',262);
       print(b.box?'Код лотка '+b.code:b.code,23,300,24,'bold',278);
       qrDraw(x,b.qr,293,88,238);
   return cv;
