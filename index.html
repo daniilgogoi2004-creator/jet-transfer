@@ -293,6 +293,7 @@ input,select,select option,#label-preview,#jt-scanner,.toast,.jt-box-tabs{backgr
 .kit-st{flex:none;font-size:12px;font-weight:800;padding:5px 10px;border-radius:999px;white-space:nowrap}
 .kit-st.n{background:rgba(142,197,245,.16);color:var(--acc,#8ec5f5)}
 .kit-st.p{background:rgba(255,216,77,.16);color:#ffd84d}
+.kit-st.c{background:rgba(255,255,255,.08);color:var(--mute)}
 .kit-st.s{background:rgba(63,211,145,.16);color:var(--ok,#3fd391)}
 .kit-tools{margin:6px 0 10px}
 .kit-fields{display:grid;grid-template-columns:1fr;gap:0 12px}
@@ -305,6 +306,8 @@ input,select,select option,#label-preview,#jt-scanner,.toast,.jt-box-tabs{backgr
 .kit-total .linkbtn{font-size:14px;font-weight:800}
 .kit-buybtn{margin:0 0 10px;border-color:#ffd84d;color:#ffd84d}
 .kit-repbtn{margin:0 0 10px}
+.rep-spent .nd-line em{color:var(--ok,#3fd391)}
+.rep-wait{margin:12px 0}
 .rep-chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 4px}
 .nd-line[class*=rep-] em{max-width:44%;text-align:right}
 .nd-line.rep-ok em{color:var(--ok,#3fd391)}.nd-line.rep-p em{color:#ffd84d}.nd-line.rep-f em{color:#ff8a4c}.nd-line.rep-n em{color:var(--mute)}
@@ -12286,7 +12289,8 @@ function kits(){const list=openKits(),d=kitDraft,dl=d?.lines?.length||0,dd=d?.li
     return card('data-kit-open="'+esc(k.id)+'"',k.name,(k.who?esc(k.who)+' · ':'')+esc(fmtT(k.t))+' · вернуть '+left+' из '+k.lines.length,'В работе','s')}).join('');
   return back('Склад','home')+'<h1>Заявки на набор</h1><p class="sub">Загрузи заявку из Excel или собери набор вручную.</p>'
   +'<div class="row2 kit-acts"><label class="btn pri jt-file">'+up+'Из Excel<input type="file" id="need-file" accept=".xlsx,.xls,.csv" hidden></label><button class="btn" data-kit-fresh>'+plus+'Вручную</button></div>'
-  +'<div class="sec-t">Заявки</div>'+(cards||'<p class="empty">Заявок пока нет</p>')}
+  +'<div class="sec-t">Заявки</div>'+(cards||'<p class="empty">Заявок пока нет</p>')
+  +(()=>{const cl=st.log.filter(e=>e.act==='kit').slice(0,10);return cl.length?'<div class="sec-t">Закрытые · отчёт о потраченном</div>'+cl.map(e=>card('data-kit-report="'+esc(e.kitId)+'"',String(e.name||'').replace(/^Набор · /,''),esc(fmtT(e.t))+' · '+esc((e.used||[]).filter(u=>u.used>0).length)+' потрачено','Закрыта','c')).join(''):''})()}
 function kitFound(){const d=kitDraft,q=String(d?.q||'').trim().toUpperCase();
   const tray=d?.tray&&bins[d.tray]?d.tray:null;
   const src=q?all().filter(i=>[i.pn,i.name,i.code,i.ext].some(v=>String(v||'').toUpperCase().includes(q))).slice(0,8):tray?all().filter(i=>i.loc===tray):[];
@@ -12477,18 +12481,19 @@ function repRows(id){const d=repSrc(id);if(!d)return null;const kid=d.kit||id,cl
   out.forEach(r=>delete r._l);return {name:d.name,who:d.who,rows:out}}
 function kitReport(id){const R=repRows(id);if(!R)return back('Наборы','kits')+'<p class="empty">Отчёт не найден</p>';
   const P={'Собрано':r=>r.st==='Собрано'||r.st.startsWith('Собрано ·'),'Собрано частично':r=>r.st.startsWith('Собрано частично'),'Не собрано':r=>r.st==='Не собрано','Докупить':r=>/докупить/i.test(r.st),'Докуплено':r=>/докуплено/i.test(r.st),'Нет на складе':r=>r.st==='Нет на складе','Взято в другом месте':r=>r.st==='Взято в другом месте'};const c=k=>R.rows.filter(P[k]).length,chips=[['Собрано','ok'],['Собрано частично','p'],['Не собрано','n'],['Докупить','p'],['Докуплено','ok'],['Нет на складе','f'],['Взято в другом месте','ok']].filter(([k])=>c(k));
-  return back(id==='draft'||kitDraft?.kit===id?'Набор':'Возврат',id==='draft'||kitDraft?.kit===id?'kitNew':'kitBack:'+id)+'<h1>Отчёт по набору</h1><p class="sub">'+esc(R.name)+(R.who?' · '+esc(R.who):'')+' · '+R.rows.length+' '+plural(R.rows.length,'позиция','позиции','позиций')+'</p>'
+  const isD=id==='draft'||kitDraft?.kit===id,isO=!isD&&openKits().some(k=>k.id===id);return back(isD?'Набор':isO?'Возврат':'Заявки',isD?'kitNew':isO?'kitBack:'+id:'kits')+'<h1>Отчёт по набору</h1><p class="sub">'+esc(R.name)+(R.who?' · '+esc(R.who):'')+' · '+R.rows.length+' '+plural(R.rows.length,'позиция','позиции','позиций')+'</p>'
   +'<div class="rep-chips">'+chips.map(([k,cl])=>'<span class="kit-st '+(cl==='ok'?'s':cl==='f'?'f':cl==='n'?'n':'p')+'">'+k+' · '+c(k)+'</span>').join('')+'</div>'
   +(kitDraft&&(id==='draft'||kitDraft.kit===id)&&kitDraft.lines.some(l=>l.free&&!l.done)?'<button class="btn wide kit-buybtn" data-buy-list>Только «Докупить» · '+kitDraft.lines.filter(l=>l.free&&!l.done).length+'</button>':'')+'<div class="row2 kit-acts"><button class="btn pri" data-rep-xls="'+esc(id)+'">Скачать Excel</button><button class="btn" data-rep-share="'+esc(id)+'">Отправить текстом</button></div>'
-  +'<div class="nd-stop">'+R.rows.map(r=>'<div class="nd-line rep-'+r.c+'"><span><b>'+esc(r.pn||r.name)+'</b><small>'+esc(r.pn&&r.name&&r.name!==r.pn?r.name+' · ':'')+(r.need!==''?'надо '+esc(r.need)+' · ':'')+(r.took!==''?'взял '+esc(r.took)+' · ':'')+(r.back!==''&&r.back?'вернул '+esc(r.back)+' · ':'')+(r.used!==''?'израсходовано '+esc(r.used)+' · ':'')+(r.buy!==''?'докупить '+esc(r.buy)+' · ':'')+esc(r.unit)+'</small></span><em>'+esc(r.st)+'</em></div>').join('')+'</div>'}
+  +(()=>{const sp=R.rows.filter(r=>Number(r.used)>0);return sp.length?'<div class="sec-t">Потрачено</div><div class="nd-stop rep-spent">'+sp.map(r=>'<div class="nd-line"><span><b>'+esc(r.pn||r.name)+'</b><small>'+esc(r.pn&&r.name&&r.name!==r.pn?r.name+' · ':'')+'взял '+esc(r.took)+', вернул '+esc(r.back||0)+'</small></span><em>'+esc(r.used)+' '+esc(r.unit)+'</em></div>').join('')+'</div>':'<p class="note rep-wait">Потраченное посчитается после возврата: взял минус вернул.</p>'})()
+  +'<div class="sec-t">Все позиции</div>'+'<div class="nd-stop">'+R.rows.map(r=>'<div class="nd-line rep-'+r.c+'"><span><b>'+esc(r.pn||r.name)+'</b><small>'+esc(r.pn&&r.name&&r.name!==r.pn?r.name+' · ':'')+(r.need!==''?'надо '+esc(r.need)+' · ':'')+(r.took!==''?'взял '+esc(r.took)+' · ':'')+(r.back!==''&&r.back?'вернул '+esc(r.back)+' · ':'')+(r.used!==''?'израсходовано '+esc(r.used)+' · ':'')+(r.buy!==''?'докупить '+esc(r.buy)+' · ':'')+esc(r.unit)+'</small></span><em>'+esc(r.st)+'</em></div>').join('')+'</div>'}
 document.addEventListener('click',e=>{const t=e.target.closest('[data-kit-report],[data-rep-xls],[data-rep-share]');if(!t)return;const d=t.dataset;
   if(d.kitReport)return go('kitReport',d.kitReport);
   const R=repRows(d.repXls||d.repShare);if(!R)return;
-  if(d.repShare){const txt='Отчёт по набору «'+R.name+'»:\n'+R.rows.map((r,i)=>(i+1)+'. '+(r.pn||r.name)+' — '+r.st+(r.need!==''?', надо '+r.need:'')+(r.took!==''?', взял '+r.took:'')+(r.used!==''?', израсходовано '+r.used:'')+(r.buy!==''?', докупить '+r.buy:'')+' '+r.unit).join('\n');
+  if(d.repShare){const txt='Отчёт по набору «'+R.name+'»:\n'+R.rows.map((r,i)=>(i+1)+'. '+(r.pn||r.name)+' — '+r.st+(r.need!==''?', надо '+r.need:'')+(r.took!==''?', взял '+r.took:'')+(r.used!==''?', израсходовано '+r.used:'')+(r.buy!==''?', докупить '+r.buy:'')+' '+r.unit).join('\n')+(()=>{const sp=R.rows.filter(r=>Number(r.used)>0);return sp.length?'\n\nПотрачено:\n'+sp.map((r,i)=>(i+1)+'. '+(r.pn||r.name)+' — '+r.used+' '+r.unit).join('\n'):''})();
     if(navigator.share)navigator.share({text:txt}).catch(()=>{});else navigator.clipboard?.writeText(txt).then(()=>toast('Отчёт скопирован')).catch(()=>toast('Не удалось скопировать'));return}
   if(!window.XLSX?.utils)return toast('Excel здесь недоступен — отправь текстом');
   const rows=R.rows.map((r,i)=>({'№':i+1,'P/N':r.pn,'Наименование':r.name,'Лоток':r.loc,'Надо':r.need,'Взял со склада':r.took,'Вернул':r.back,'Израсходовано':r.used,'Докупить':r.buy,'Ед.':r.unit,'Статус':r.st,'Время':r.at}));
-  const wb=XLSX.utils.book_new(),ws=XLSX.utils.json_to_sheet(rows);ws['!cols']=[4,16,28,14,7,10,8,12,9,5,20,14].map(w=>({wch:w}));XLSX.utils.book_append_sheet(wb,ws,'Отчёт');
+  const wb=XLSX.utils.book_new(),ws=XLSX.utils.json_to_sheet(rows);ws['!cols']=[4,16,28,14,7,10,8,12,9,5,20,14].map(w=>({wch:w}));XLSX.utils.book_append_sheet(wb,ws,'Отчёт');const sp=R.rows.filter(r=>Number(r.used)>0).map((r,i)=>({'№':i+1,'P/N':r.pn,'Наименование':r.name,'Взял':r.took,'Вернул':r.back||0,'Потрачено':r.used,'Ед.':r.unit}));if(sp.length){const w2=XLSX.utils.json_to_sheet(sp);w2['!cols']=[4,16,28,8,8,10,5].map(w=>({wch:w}));XLSX.utils.book_append_sheet(wb,w2,'Потрачено')}
   saveFile('Otchet-nabor-'+new Date().toISOString().slice(0,10)+'.xlsx',new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})).then(ok=>ok&&toast('Excel сохранён'))});
 function groupNorms(){const names=[...new Set(Object.values(st.items).map(i=>i.name).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'));if(!names.length)return '';
   return '<details class="bin-tools"><summary>Нормы «на исходе» для группы</summary><form id="norm-form" class="box"><div class="field"><label for="norm-g">Группа (наименование)</label><select id="norm-g">'+names.map(n=>{const c=Object.values(st.items).filter(i=>i.name===n).length;return '<option value="'+esc(n)+'">'+esc(n)+' · '+c+'</option>'}).join('')+'</select></div><div class="field"><label for="norm-v">Минимальный остаток, шт</label><input id="norm-v" type="number" min="0" step="1" required></div><p class="note">Применится ко всем пакетам группы. Для отдельного пакета норму можно поменять в его карточке.</p><button class="btn pri wide">Применить к группе</button></form></details>'}
