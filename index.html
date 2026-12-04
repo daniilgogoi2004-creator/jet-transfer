@@ -282,6 +282,13 @@ input,select,select option,#label-preview,#jt-scanner,.toast,.jt-box-tabs{backgr
 .kit-grp.f .sec-t{color:var(--warn,#f5c861)}
 .kit-bar.f i{background:var(--warn,#f5c861)}
 .kit-hint{margin:2px 0 10px}
+.kit-acts{margin-top:14px}
+.kit-acts .btn{display:flex;align-items:center;justify-content:center;gap:8px}
+.kit-acts svg{width:20px;height:20px;flex:none}
+.kit-cur{display:flex;align-items:center;gap:12px;margin-bottom:8px}
+.kit-cur .ct,.kit-card .ct{min-width:0}
+.kit-cur .ct b,.kit-card .ct b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;white-space:normal;overflow:hidden;text-overflow:clip;line-height:1.25}
+.kit-cur .ct small{display:block;margin-top:3px}
 .kit-short{color:var(--warn,#f5c861)!important;font-weight:700}
 .kit-qty{display:flex;flex-direction:column;align-items:center;gap:2px;flex:none}
 .kit-qty span{font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
@@ -12236,10 +12243,15 @@ async function addLog(entry){writable();
   if(st.db){await st.db.collection('log').doc(entry.id).set(entry);st.log=[entry,...st.log.filter(e=>e.id!==entry.id)];return}
   return navigator.locks.request(LS,()=>{const d=readStock();if(d.log.some(e=>e.id===entry.id))return;d.log.unshift(entry);localStorage.setItem(LS,JSON.stringify(d));st.items=d.items;st.log=d.log})}
 const kitIcon='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M4 8h16v12H4z M9 8V5h6v3 M4 13h16 M11 13v2h2v-2"/></svg>';
-function kits(){const list=openKits(),dn=kitDraft?.lines?.filter(l=>st.items[l.id]).length||0;
-  return back('Склад','home')+'<h1>Наборы на работу</h1><p class="sub">Берёшь из лотков всё нужное на работу одним набором. После работы возвращаешь остаток — приложение помнит, что и сколько взято, и само считает расход.</p>'
-  +'<button class="btn pri wide kit-go" data-kit-new>'+kitIcon+(dn?'Продолжить сборку · '+dn+' '+plural(dn,'позиция','позиции','позиций'):'Собрать новый набор')+'</button>'
-  +(need?'<button class="btn wide nd-open" data-need-open>Список «'+esc(need.title)+'» · где что лежит</button>':'')+'<label class="btn wide jt-file nd-up">Загрузить список от начальника (Excel)<input type="file" id="need-file" accept=".xlsx,.xls,.csv" hidden></label><p class="note">Таблица со столбцами P/N или Наименование и Количество. Приложение покажет, в каком лотке что лежит и чего не хватает.</p>'+'<div class="sec-t">В работе</div>'+(list.length?list.map(k=>{let left=0;k.lines.forEach(e=>{const ii=issueInfo(e);if(ii&&ii.remaining)left++});
+function kits(){const list=openKits(),d=kitDraft,dl=d?.lines?.length||0,dd=d?.lines?.filter(l=>l.done).length||0;
+  const up='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4 M7.5 8.5 12 4l4.5 4.5 M4 15v5h16v-5"/></svg>';
+  const plus='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14 M5 12h14"/></svg>';
+  return back('Склад','home')+'<h1>Заявка на набор запчастей</h1><p class="sub">Собери набор вручную или загрузи заявку из Excel. После работы вернёшь остаток — расход посчитается сам.</p>'
+  +'<div class="row2 kit-acts"><button class="btn" data-kit-fresh>'+plus+'Добавить набор</button><label class="btn jt-file">'+up+'Загрузить из Excel<input type="file" id="need-file" accept=".xlsx,.xls,.csv" hidden></label></div>'
+  +'<p class="note">В таблице нужны столбцы P/N или Наименование и Количество.</p>'
+  +(dl?'<div class="sec-t">Сейчас собирается</div><div class="card kit-cur"><span class="kit-ic">'+kitIcon+'</span><span class="ct"><b>'+esc(d.name||'Без названия')+'</b><small>Собрано '+dd+' из '+dl+'</small></span></div><button class="btn pri wide kit-go" data-kit-new>Продолжить сборку</button>':'')
+  +(need?'<button class="btn wide nd-open" data-need-open>Заявка «'+esc(need.title)+'» · где что лежит</button>':'')
+  +'<div class="sec-t">В работе</div>'+(list.length?list.map(k=>{let left=0;k.lines.forEach(e=>{const ii=issueInfo(e);if(ii&&ii.remaining)left++});
     return '<button class="card kit-card" data-kit-open="'+esc(k.id)+'"><span class="kit-ic">'+kitIcon+'</span><span class="ct"><b>'+esc(k.name)+'</b><small>'+(k.who?esc(k.who)+' · ':'')+esc(fmtT(k.t))+' · '+k.lines.length+' '+plural(k.lines.length,'позиция','позиции','позиций')+'</small></span><span class="q"><b>Вернуть</b><small>'+left+' из '+k.lines.length+'</small></span><span class="go">'+ARR+'</span></button>'}).join(''):'<p class="empty">Открытых наборов нет</p>')}
 function kitFound(){const d=kitDraft,q=String(d?.q||'').trim().toUpperCase();
   const tray=d?.tray&&bins[d.tray]?d.tray:null;
@@ -12317,9 +12329,10 @@ document.addEventListener('input',e=>{const t=e.target;
   if(t.id==='kit-f')return kitFilter('.kit-line',t.value);
   if(t.id==='kit-bf')return kitFilter('.kit-row',t.value);
   if(t.classList?.contains('kit-r')&&st.view==='kitBack'){(st.arg2||(st.arg2={}))[t.dataset.id]=t.value;kitUsed()}});
-document.addEventListener('click',e=>{const t=e.target.closest('[data-kit-new],[data-kit-open],[data-kit-add],[data-kit-del],[data-kit-chk],[data-kit-done],[data-kit-more],[data-kit-clear],[data-kit-all],[data-close],[data-kits]');if(!t)return;const d=t.dataset;
+document.addEventListener('click',e=>{const t=e.target.closest('[data-kit-new],[data-kit-fresh],[data-kit-open],[data-kit-add],[data-kit-del],[data-kit-chk],[data-kit-done],[data-kit-more],[data-kit-clear],[data-kit-all],[data-close],[data-kits]');if(!t)return;const d=t.dataset;
   if(d.kits!==undefined)return go('kits');
   if(d.kitNew!==undefined)return go('kitNew');
+  if(d.kitFresh!==undefined){const nd=kitDraft?.lines?.filter(l=>!l.done).length||0;if(nd&&!confirm('Сейчас собирается «'+(kitDraft.name||'без названия')+'», не отмечено '+nd+'. Начать новый набор? Несобранное из текущего уберётся'))return;kitDraft={name:'',who:'',lines:[]};kitSave();return go('kitNew')}
   if(d.kitOpen){st.arg2={};return go('kitBack',d.kitOpen)}
   if(d.kitChk!==undefined){const ix=Number(d.kitChk);return kitDraft?.lines[ix]?.done?kitUntake(ix):kitTake([ix])}
   if(d.kitDone!==undefined){const nd=kitDraft?.lines.filter(l=>!l.done)||[];if(nd.length&&!confirm('Не отмечено '+nd.length+': '+nd.slice(0,5).map(l=>l.pn||l.name||st.items[l.id]?.pn||st.items[l.id]?.name).join(', ')+(nd.length>5?'…':'')+'. Всё равно готово?'))return;const k=kitDraft?.kit;kitDraft=null;kitSave();st.arg2={};return k?go('kitBack',k):go('kits')}
@@ -12467,7 +12480,7 @@ function home(){
   <button class="scan" type="button" data-open-scanner><span class="ic"><svg viewBox="0 0 32 32" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M4 11V5h6M22 5h6v6M28 21v6h-6M10 27H4v-6"/><rect x="11" y="11" width="4" height="4" fill="#fff" stroke="none"/><rect x="17" y="11" width="4" height="4" fill="#fff" stroke="none"/><rect x="11" y="17" width="4" height="4" fill="#fff" stroke="none"/><rect x="17" y="17" width="4" height="4" fill="#fff" stroke="none"/></svg></span><span class="tx">Сканировать QR</span><span class="go">${ARR}</span></button>
   <form class="search" id="sf"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><input id="sq" placeholder="Поиск по P/N или адресу" autocomplete="off" enterkeyhint="search"></form>
   <div class="row2"><button class="btn" data-new=""><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M3 9l5-5h8l5 5v11H3z M3 9h18 M12 4v9"/></svg>Принять пакет</button><button class="btn" data-count-start=""><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M3 5h18v4H3z M5 9v11h14V9"/></svg>${count?.key?'Продолжить ревизию':'Ревизия лотка'}</button></div>
-  ${(()=>{const n=openKits().length;return `<button class="btn wide kit-home${n?' on':''}" data-kits>${kitIcon}<span>Набор на работу</span>${n?`<em>${n} в работе</em>`:''}</button>`})()}
+  ${(()=>{const n=openKits().length;return `<button class="btn wide kit-home${n?' on':''}" data-kits>${kitIcon}<span>Заявка на набор запчастей</span>${n?`<em>${n} в работе</em>`:''}</button>`})()}
   ${detached.length?`<details class="bin-tools"><summary>Лотки вне стеллажа (${detached.length})</summary>
     <label class="search"><input type="search" id="detached-filter" placeholder="Найти по прежнему адресу, например С1 П3" aria-label="Найти лоток"></label>
     <div id="detached-results">${detached.map(b=>{const n=counts.get(b.key)?.total||0;return `<button class="btn wide" data-box="${esc(b.key)}" data-bin-code="${esc([b.code,b.last||''].join(' '))}">Лоток без места${b.last?' · был '+esc(b.last):''} · ${n} ${plural(n,'пакет','пакета','пакетов')}</button>`}).join('')}</div>
