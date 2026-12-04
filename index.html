@@ -12273,7 +12273,7 @@ function kitFound(){const d=kitDraft,q=String(d?.q||'').trim().toUpperCase();
   return (tray&&!q?'<div class="kit-tray">'+esc(boxShort(tray))+' · выбери пакеты</div>':'')+(src.length?src.map(i=>'<button type="button" class="card kit-pick'+(have.has(i.id)?' on':'')+'" data-kit-add="'+esc(i.id)+'"><span class="ct"><b>'+esc(i.pn||i.name)+'</b><small>'+esc(i.pn?i.name+' · ':'')+esc(addr(bins[i.loc]))+' · есть '+esc(i.qty)+' '+esc(i.unit||'шт')+'</small></span><span class="kit-plus">'+(have.has(i.id)?'✓':'+')+'</span></button>').join(''):'<p class="note">Ничего не найдено</p>')}
 const kitHay=(...v)=>esc(v.filter(Boolean).join(' ').toUpperCase());
 const kitFilter=(sel,q)=>{q=String(q||'').trim().toUpperCase();document.querySelectorAll(sel).forEach(r=>{r.hidden=!!q&&!r.dataset.hay.includes(q)})};
-function kitMigrate(d){if(d.v2||!need||need.title!==d.name||d.lines.some(l=>l.need!=null||l.free))return;
+function kitMigrate(d){if(d.v2||!need||d.lines.some(l=>l.need!=null||l.free))return;
   const used=new Set();
   for(const r of need.rows){const p=normPN(r.pn),mine=d.lines.filter(l=>!used.has(l)&&!l.free&&(p?[l.pn,st.items[l.id]?.pn,l.id].some(v=>normPN(v)===p):String(l.name||st.items[l.id]?.name||'').toLowerCase()===String(r.name||'').toLowerCase()));
     if(!mine.length){d.lines.push({free:true,pn:r.pn,name:r.name,n:r.n,need:r.n,unit:r.unit||'шт'});continue}
