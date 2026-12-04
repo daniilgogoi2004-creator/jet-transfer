@@ -12267,8 +12267,8 @@ function kitNew(){const d=kitDraft||(kitDraft={name:'',who:'',lines:[]});d.lines
     const need=l.need==null?'':l.of&&!l.free?'<small class="kit-need">Надо '+esc(l.of)+' · на складе только '+esc(l.need)+' — бери '+esc(l.need)+'</small><small class="kit-short">Не хватает '+n3(l.of-l.need)+' — в списке «Нет на складе»</small>':l.short?'<small class="kit-need">Надо '+esc(l.of)+' · не хватает '+esc(l.need)+' '+U(l)+'</small>':'<small class="kit-need">Надо '+esc(l.need)+' '+U(i||l)+'</small>';
     const hay=kitHay(pn,nm,l.id);
     if(l.done){const diff=l.need!=null&&Number(l.n)!==Number(l.need);
-      return '<div class="card seq-row kit-line kit-done" data-hay="'+hay+'"><button type="button" class="kit-chk on" data-kit-chk="'+ix+'" aria-label="Снять отметку">✓</button><div class="ct"><b>'+esc(pn||nm)+'</b><small>'+esc(pn?nm:'')+(l.free?(pn?' · ':'')+'не со склада':'')+'</small><small class="kit-got'+(diff?' diff':'')+'">'+(l.need!=null?'Надо '+esc(l.need)+' · ':'')+'взял '+esc(l.n)+' '+U(l)+(l.at?' · '+esc(l.at):'')+'</small></div></div>'}
-    return '<div class="card seq-row kit-line" data-hay="'+hay+'"><button type="button" class="kit-chk" data-kit-chk="'+ix+'" aria-label="Отметить: взял"></button><div class="ct"><b>'+esc(pn||nm)+'</b><small>'+esc(pn?nm+' · ':'')+(l.free?(l.short?'не хватает на складе':'нет на складе'):esc(addr(bins[i.loc]))+' · есть '+esc(i.qty)+' '+esc(i.unit))+'</small>'+need+'</div>'
+      return '<div class="card seq-row kit-line kit-done" data-hay="'+hay+'"><button type="button" class="kit-chk on" data-kit-chk="'+ix+'" aria-label="Снять отметку">✓</button><div class="ct"><b>'+esc(pn||nm)+'</b><small>'+esc(pn?nm:'')+(l.free?(pn?' · ':'')+'не со склада':'')+'</small><small class="kit-got'+(diff||l.of?' diff':'')+'">'+(l.need!=null?'Надо '+esc(l.of&&!l.free?l.of:l.need)+' · ':'')+'взял '+esc(l.n)+' '+U(l)+(l.at?' · '+esc(l.at):'')+'</small>'+(!l.free&&(l.of||(l.need!=null&&Number(l.n)<Number(l.need)))?'<small class="kit-short">Ещё нужно '+n3((l.of||l.need)-l.n)+' — в «Нет на складе»</small>':'')+'</div></div>'}
+    return '<div class="card seq-row kit-line" data-hay="'+hay+'"><button type="button" class="kit-chk" data-kit-chk="'+ix+'" aria-label="Отметить: взял"></button><div class="ct"><b>'+esc(pn||nm)+'</b><small>'+esc(pn?nm+' · ':'')+(l.free?(l.gap?'не добрали со склада':l.short?'не хватает на складе':'нет на складе'):esc(addr(bins[i.loc]))+' · есть '+esc(i.qty)+' '+esc(i.unit))+'</small>'+need+'</div>'
       +'<label class="kit-qty"><span>взял</span><input class="seq-n kit-n" data-ix="'+ix+'" type="number" inputmode="decimal" min="0"'+(i?' max="'+esc(i.qty)+'" step="'+kitStep(i.unit)+'"':' step="any"')+' value="'+esc(l.n)+'" aria-label="Сколько взял"></label><button type="button" class="qx" data-kit-del="'+ix+'" aria-label="Убрать из набора">×</button></div>'};
   const grp=f=>d.lines.map((l,ix)=>[l,ix]).filter(([l])=>!!l.free===f),gS=grp(false),gF=grp(true),cnt=g=>g.filter(([l])=>l.done).length;
   const head=(t,g,cls)=>'<div class="kit-grp '+cls+'"><div class="sec-t">'+t+'</div><span class="kit-cnt">'+cnt(g)+' из '+g.length+'</span></div><div class="kit-bar '+cls+'"><i style="width:'+(g.length?Math.round(cnt(g)*100/g.length):0)+'%"></i></div>';
@@ -12301,16 +12301,19 @@ function kitTake(list){const d=kitDraft;if(!d)return;
   jobs.forEach(l=>{l.ref=l.ref||('iss-'+kit+'-'+l.id+'-'+Date.now().toString(36)+Math.random().toString(36).slice(2,5))});kitSave();
   if(!jobs.length)return kitKeepFilter();
   operation(async()=>{for(const l of jobs){if(l.done)continue;const i=st.items[l.id];const {item}=await commitStock(l.id,{type:'qty',delta:-l.n,unit:i.unit,recipient:d.who,purpose:d.name,kit,kitName:d.name,ref:l.ref});st.items[l.id]=item;
-      Object.assign(l,{done:true,unit:i.unit,pn:i.pn||'',name:i.name,at:fmtT(now())});kitSave()}
+      Object.assign(l,{done:true,unit:i.unit,pn:i.pn||'',name:i.name,at:fmtT(now())});
+      if(l.need!=null&&Number(l.n)<Number(l.need)){l.k=l.k||Math.random().toString(36).slice(2,8);const g=n3(l.need-l.n);d.lines.push({free:true,short:true,gap:l.k,pn:l.pn,name:l.name,n:g,need:g,of:l.of||l.need,unit:l.unit})}
+      kitSave()}
     kitKeepFilter();if(jobs.length===1&&!free.length)toast('✓ '+(jobs[0].pn||jobs[0].name)+' · взял '+jobs[0].n+' '+jobs[0].unit+', списано со склада')})}
 function kitUntake(ix){const d=kitDraft,l=d?.lines[ix];if(!l?.done)return;
   if(l.free){l.done=false;kitSave();return kitKeepFilter()}
+  const dropGap=()=>{if(l.k)d.lines=d.lines.filter(x=>!(x.gap===l.k&&!x.done))};
   const e=st.log.find(x=>x.id===l.ref),ii=e&&issueInfo(e);
   if(!ii||!st.items[l.id]){toast('Не нашёл запись. Верни через журнал');return}
-  if(!ii.remaining){l.done=false;l.ref=null;kitSave();return kitKeepFilter()}
+  if(!ii.remaining){l.done=false;l.ref=null;dropGap();kitSave();return kitKeepFilter()}
   if(!confirm('Снять галочку? '+ii.remaining+' '+ii.unit+' вернётся в пакет '+l.id))return;
   const rref=l.rref||(l.rref='ret-'+l.ref+'-'+Date.now().toString(36));kitSave();
-  operation(async()=>{await saveReturn({n:ii.remaining,issueId:l.ref,target:l.id,ref:rref});Object.assign(l,{done:false,ref:null,rref:null,at:''});kitSave();kitKeepFilter();toast('Галочка снята, вернул в пакет')})}
+  operation(async()=>{await saveReturn({n:ii.remaining,issueId:l.ref,target:l.id,ref:rref});Object.assign(l,{done:false,ref:null,rref:null,at:''});dropGap();kitSave();kitKeepFilter();toast('Галочка снята, вернул в пакет')})}
 function kitBack(id){const lines=kitLines(id),k=openKits().find(x=>x.id===id);
   if(!lines.length)return back('Наборы','kits')+'<p class="empty">Набор не найден</p>';
   if(!k)return back('Наборы','kits')+'<p class="empty">Набор уже закрыт. Итог — в журнале.</p>';
