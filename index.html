@@ -274,6 +274,15 @@ input,select,select option,#label-preview,#jt-scanner,.toast,.jt-box-tabs{backgr
 .kit-got{color:var(--ok,#3fd391)!important;font-weight:700;margin-top:2px}
 .kit-got.diff{color:var(--warn,#f5c861)!important}
 .kit-line .ct small{display:block}
+.kit-total{margin:18px 0 4px;padding:12px 14px;border-radius:12px;border:1px solid var(--line);font-weight:800;font-size:15px}
+.kit-total.ok{border-color:var(--ok,#3fd391);color:var(--ok,#3fd391)}
+.kit-grp{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.kit-grp .sec-t{margin-bottom:6px}
+.kit-cnt{font-weight:800;font-size:14px;color:var(--mute)}
+.kit-grp.f .sec-t{color:var(--warn,#f5c861)}
+.kit-bar.f i{background:var(--warn,#f5c861)}
+.kit-hint{margin:2px 0 10px}
+.kit-short{color:var(--warn,#f5c861)!important;font-weight:700}
 .kit-qty{display:flex;flex-direction:column;align-items:center;gap:2px;flex:none}
 .kit-qty span{font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
 @media(max-width:420px){.kit-line .seq-n{width:62px}}
@@ -12242,19 +12251,22 @@ const kitHay=(...v)=>esc(v.filter(Boolean).join(' ').toUpperCase());
 const kitFilter=(sel,q)=>{q=String(q||'').trim().toUpperCase();document.querySelectorAll(sel).forEach(r=>{r.hidden=!!q&&!r.dataset.hay.includes(q)})};
 function kitNew(){const d=kitDraft||(kitDraft={name:'',who:'',lines:[]});d.lines=d.lines.filter(l=>l.done||l.free||st.items[l.id]);
   const done=d.lines.filter(l=>l.done).length,left=d.lines.length-done,U=l=>esc(l.unit||'шт');
-  const rows=d.lines.map((l,ix)=>{const i=l.free?null:st.items[l.id],pn=l.pn||i?.pn,nm=l.name||i?.name;
-    const need=l.need!=null?'<small class="kit-need">Надо '+esc(l.need)+' '+U(i||l)+'</small>':'';
+  const row=(l,ix)=>{const i=l.free?null:st.items[l.id],pn=l.pn||i?.pn,nm=l.name||i?.name;
+    const need=l.need==null?'':l.of&&!l.free?'<small class="kit-need">Надо '+esc(l.of)+' · на складе только '+esc(l.need)+' — бери '+esc(l.need)+'</small><small class="kit-short">Не хватает '+n3(l.of-l.need)+' — в списке «Нет на складе»</small>':l.short?'<small class="kit-need">Надо '+esc(l.of)+' · не хватает '+esc(l.need)+' '+U(l)+'</small>':'<small class="kit-need">Надо '+esc(l.need)+' '+U(i||l)+'</small>';
     const hay=kitHay(pn,nm,l.id);
     if(l.done){const diff=l.need!=null&&Number(l.n)!==Number(l.need);
       return '<div class="card seq-row kit-line kit-done" data-hay="'+hay+'"><button type="button" class="kit-chk on" data-kit-chk="'+ix+'" aria-label="Снять отметку">✓</button><div class="ct"><b>'+esc(pn||nm)+'</b><small>'+esc(pn?nm:'')+(l.free?(pn?' · ':'')+'не со склада':'')+'</small><small class="kit-got'+(diff?' diff':'')+'">'+(l.need!=null?'Надо '+esc(l.need)+' · ':'')+'взял '+esc(l.n)+' '+U(l)+(l.at?' · '+esc(l.at):'')+'</small></div></div>'}
-    return '<div class="card seq-row kit-line" data-hay="'+hay+'"><button type="button" class="kit-chk" data-kit-chk="'+ix+'" aria-label="Отметить: взял"></button><div class="ct"><b>'+esc(pn||nm)+'</b><small>'+esc(pn?nm+' · ':'')+(l.free?'нет на складе':esc(addr(bins[i.loc]))+' · есть '+esc(i.qty)+' '+esc(i.unit))+'</small>'+need+'</div>'
-      +'<label class="kit-qty"><span>взял</span><input class="seq-n kit-n" data-ix="'+ix+'" type="number" inputmode="decimal" min="0"'+(i?' max="'+esc(i.qty)+'" step="'+kitStep(i.unit)+'"':' step="any"')+' value="'+esc(l.n)+'" aria-label="Сколько взял"></label><button type="button" class="qx" data-kit-del="'+ix+'" aria-label="Убрать из набора">×</button></div>'}).join('');
-  return back('Наборы','kits')+'<h1>'+(d.kit&&done?'Сборка набора':'Новый набор')+'</h1><p class="sub">Чек-лист: взял — поставь галочку. Сколько надо — написано, сколько взял по факту — впиши, если другое. Галочка сразу списывает со склада, снятая галочка возвращает.</p>'
+    return '<div class="card seq-row kit-line" data-hay="'+hay+'"><button type="button" class="kit-chk" data-kit-chk="'+ix+'" aria-label="Отметить: взял"></button><div class="ct"><b>'+esc(pn||nm)+'</b><small>'+esc(pn?nm+' · ':'')+(l.free?(l.short?'не хватает на складе':'нет на складе'):esc(addr(bins[i.loc]))+' · есть '+esc(i.qty)+' '+esc(i.unit))+'</small>'+need+'</div>'
+      +'<label class="kit-qty"><span>взял</span><input class="seq-n kit-n" data-ix="'+ix+'" type="number" inputmode="decimal" min="0"'+(i?' max="'+esc(i.qty)+'" step="'+kitStep(i.unit)+'"':' step="any"')+' value="'+esc(l.n)+'" aria-label="Сколько взял"></label><button type="button" class="qx" data-kit-del="'+ix+'" aria-label="Убрать из набора">×</button></div>'};
+  const grp=f=>d.lines.map((l,ix)=>[l,ix]).filter(([l])=>!!l.free===f),gS=grp(false),gF=grp(true),cnt=g=>g.filter(([l])=>l.done).length;
+  const head=(t,g,cls)=>'<div class="kit-grp '+cls+'"><div class="sec-t">'+t+'</div><span class="kit-cnt">'+cnt(g)+' из '+g.length+'</span></div><div class="kit-bar '+cls+'"><i style="width:'+(g.length?Math.round(cnt(g)*100/g.length):0)+'%"></i></div>';
+  const rows=(gS.length?head('Со склада',gS,'s')+'<p class="note kit-hint">Галочка — взял из лотка, списывается со склада</p>'+gS.map(([l,ix])=>row(l,ix)).join(''):'')
+    +(gF.length?head('Нет на складе',gF,'f')+'<p class="note kit-hint">Взять в другом месте: инструмент, то, чего нет или не хватает. Галочка только отмечает, склад не меняется</p>'+gF.map(([l,ix])=>row(l,ix)).join(''):'');
+  return back('Наборы','kits')+'<h1>'+(d.kit&&done?'Сборка набора':'Новый набор')+'</h1><p class="sub">Взял — поставь галочку. Взял другое количество — впиши его в «взял». Снятая галочка возвращает на склад.</p>'
   +'<form id="kit-form"><div class="field"><label for="kit-name">Борт, заказ или работа</label><input id="kit-name" maxlength="200" required value="'+esc(d.name)+'" placeholder="Например, RA-67000 · замена колеса"></div><div class="field"><label for="kit-who">Кто берёт</label><input id="kit-who" maxlength="120" value="'+esc(d.who)+'"></div>'
   +'<button type="button" class="btn wide kit-scan" data-open-scanner>Сканировать пакет или лоток</button>'
   +'<label class="search kit-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><input id="kit-q" type="search" placeholder="Добавить: найди на складе по P/N, названию" autocomplete="off" value="'+esc(d.q||'')+'"></label><div id="kit-found">'+kitFound()+'</div>'
-  +'<div class="sec-t">Чек-лист · взято '+done+' из '+d.lines.length+'</div>'
-  +(d.lines.length?'<div class="kit-bar"><i style="width:'+Math.round(done*100/d.lines.length)+'%"></i></div>':'')
+  +(d.lines.length?'<div class="kit-total'+(left?'':' ok')+'">'+(left?'Готово '+done+' из '+d.lines.length+' · осталось '+left:'✓ Всё собрано')+'</div>':'')
   +(d.lines.length>3?'<label class="search kit-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><input id="kit-f" type="search" placeholder="Найти в наборе" autocomplete="off"></label>':'')
   +(rows||'<p class="empty">Пока пусто</p>')
   +(left>1?'<button class="btn wide">Отметить всё оставшееся · '+left+'</button>':'')
@@ -12369,7 +12381,7 @@ document.addEventListener('change',e=>{if(e.target.id!=='need-file'||!e.target.f
 document.addEventListener('click',e=>{const t=e.target.closest('[data-need-kit],[data-need-clear],[data-need-open]');if(!t)return;const d=t.dataset;
   if(d.needOpen!==undefined)return go('needList');
   if(d.needClear!==undefined){need=null;needSave();return go('kits')}
-  if(d.needKit!==undefined&&need){const lines=[],free=[];for(const r of need.rows){const m=needMatch(r);if(!m.take.length){free.push({free:true,pn:r.pn,name:r.name,n:r.n,need:r.n,unit:r.unit||'шт'});continue}for(const x of m.take){const l=lines.find(y=>y.id===x.id);if(l){l.n=n3(Math.min(Number(st.items[x.id].qty),l.n+x.n));l.need=l.n}else lines.push({...x,need:x.n})}}
+  if(d.needKit!==undefined&&need){const lines=[],free=[];for(const r of need.rows){const m=needMatch(r);if(!m.take.length){free.push({free:true,pn:r.pn,name:r.name,n:r.n,need:r.n,unit:r.unit||'шт'});continue}if(m.short)free.push({free:true,pn:r.pn,name:r.name,n:m.short,need:m.short,of:r.n,unit:st.items[m.take[0].id]?.unit||r.unit||'шт',short:true});for(const x of m.take){const l=lines.find(y=>y.id===x.id);if(l){l.n=n3(Math.min(Number(st.items[x.id].qty),l.n+x.n));l.need=l.n}else lines.push({...x,need:x.n,...(m.short?{of:r.n}:{})})}}
     const ord=i=>{const b=bins[st.items[i.id]?.loc];return b?[b.rack||99,-(b.shelf||0),slotOf(b)]:[99,0,0]};lines.sort((a,b)=>{const x=ord(a),y=ord(b);return x[0]-y[0]||x[1]-y[1]||x[2]-y[2]});
     kitDraft={name:need.title,who:kitDraft?.who||'',lines:[...lines,...free]};kitSave();go('kitNew');toast('В набор добавлено '+lines.length+' '+plural(lines.length,'позиция','позиции','позиций'))}});
 function groupNorms(){const names=[...new Set(Object.values(st.items).map(i=>i.name).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'));if(!names.length)return '';
