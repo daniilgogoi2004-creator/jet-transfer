@@ -279,8 +279,11 @@ input,select,select option,#label-preview,#jt-scanner,.toast,.jt-box-tabs{backgr
 .kit-grp{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
 .kit-grp .sec-t{margin-bottom:6px}
 .kit-cnt{font-weight:800;font-size:14px;color:var(--mute)}
-.kit-grp.f .sec-t{color:var(--warn,#f5c861)}
-.kit-bar.f i{background:var(--warn,#f5c861)}
+.kit-grp.s .sec-t{color:var(--ok,#3fd391)}
+.kit-grp.p .sec-t{color:#ffd84d}
+.kit-bar.p i{background:#ffd84d}
+.kit-grp.f .sec-t{color:#ff8a4c}
+.kit-bar.f i{background:#ff8a4c}
 .kit-hint{margin:2px 0 10px}
 .kit-acts{margin-top:14px}
 .kit-acts .btn{display:flex;align-items:center;justify-content:center;gap:8px}
@@ -12264,16 +12267,21 @@ const kitFilter=(sel,q)=>{q=String(q||'').trim().toUpperCase();document.querySel
 function kitNew(){const d=kitDraft||(kitDraft={name:'',who:'',lines:[]});d.lines=d.lines.filter(l=>l.done||l.free||st.items[l.id]);
   const done=d.lines.filter(l=>l.done).length,left=d.lines.length-done,U=l=>esc(l.unit||'шт');
   const row=(l,ix)=>{const i=l.free?null:st.items[l.id],pn=l.pn||i?.pn,nm=l.name||i?.name;
-    const need=l.need==null?'':l.of&&!l.free?'<small class="kit-need">Надо '+esc(l.of)+' · на складе только '+esc(l.need)+' — бери '+esc(l.need)+'</small><small class="kit-short">Не хватает '+n3(l.of-l.need)+' — в списке «Нет на складе»</small>':l.short?'<small class="kit-need">Надо '+esc(l.of)+' · не хватает '+esc(l.need)+' '+U(l)+'</small>':'<small class="kit-need">Надо '+esc(l.need)+' '+U(i||l)+'</small>';
+    const need=l.need==null?'':l.of&&!l.free?'<small class="kit-need">Надо '+esc(l.of)+' · на складе только '+esc(l.need)+' — бери '+esc(l.need)+'</small><small class="kit-short">Не хватает '+n3(l.of-l.need)+' — докупить</small>':l.short?'<small class="kit-need">Надо '+esc(l.of)+' · не хватает '+esc(l.need)+' '+U(l)+'</small>':'<small class="kit-need">Надо '+esc(l.need)+' '+U(i||l)+'</small>';
     const hay=kitHay(pn,nm,l.id);
     if(l.done){const diff=l.need!=null&&Number(l.n)!==Number(l.need);
-      return '<div class="card seq-row kit-line kit-done" data-hay="'+hay+'"><button type="button" class="kit-chk on" data-kit-chk="'+ix+'" aria-label="Снять отметку">✓</button><div class="ct"><b>'+esc(pn||nm)+'</b><small>'+esc(pn?nm:'')+(l.free?(pn?' · ':'')+'не со склада':'')+'</small><small class="kit-got'+(diff||l.of?' diff':'')+'">'+(l.need!=null?'Надо '+esc(l.of&&!l.free?l.of:l.need)+' · ':'')+'взял '+esc(l.n)+' '+U(l)+(l.at?' · '+esc(l.at):'')+'</small>'+(!l.free&&(l.of||(l.need!=null&&Number(l.n)<Number(l.need)))?'<small class="kit-short">Ещё нужно '+n3((l.of||l.need)-l.n)+' — в «Нет на складе»</small>':'')+'</div></div>'}
-    return '<div class="card seq-row kit-line" data-hay="'+hay+'"><button type="button" class="kit-chk" data-kit-chk="'+ix+'" aria-label="Отметить: взял"></button><div class="ct"><b>'+esc(pn||nm)+'</b><small>'+esc(pn?nm+' · ':'')+(l.free?(l.gap?'не добрали со склада':l.short?'не хватает на складе':'нет на складе'):esc(addr(bins[i.loc]))+' · есть '+esc(i.qty)+' '+esc(i.unit))+'</small>'+need+'</div>'
+      return '<div class="card seq-row kit-line kit-done" data-hay="'+hay+'"><button type="button" class="kit-chk on" data-kit-chk="'+ix+'" aria-label="Снять отметку">✓</button><div class="ct"><b>'+esc(pn||nm)+'</b><small>'+esc(pn?nm:'')+(l.free?(pn?' · ':'')+'не со склада':'')+'</small><small class="kit-got'+(diff||l.of?' diff':'')+'">'+(l.need!=null?'Надо '+esc(l.of&&!l.free?l.of:l.need)+' · ':'')+'взял '+esc(l.n)+' '+U(l)+(l.at?' · '+esc(l.at):'')+'</small>'+(!l.free&&(l.of||(l.need!=null&&Number(l.n)<Number(l.need)))?'<small class="kit-short">Ещё нужно '+n3((l.of||l.need)-l.n)+' — докупить</small>':'')+'</div></div>'}
+    return '<div class="card seq-row kit-line" data-hay="'+hay+'"><button type="button" class="kit-chk" data-kit-chk="'+ix+'" aria-label="Отметить: взял"></button><div class="ct"><b>'+esc(pn||nm)+'</b><small>'+esc(pn?nm+' · ':'')+(l.free?(l.gap?'докупить · не добрали со склада':l.short?'докупить · на складе не хватает':'нет на складе'):esc(addr(bins[i.loc]))+' · есть '+esc(i.qty)+' '+esc(i.unit))+'</small>'+need+'</div>'
       +'<label class="kit-qty"><span>взял</span><input class="seq-n kit-n" data-ix="'+ix+'" type="number" inputmode="decimal" min="0"'+(i?' max="'+esc(i.qty)+'" step="'+kitStep(i.unit)+'"':' step="any"')+' value="'+esc(l.n)+'" aria-label="Сколько взял"></label><button type="button" class="qx" data-kit-del="'+ix+'" aria-label="Убрать из набора">×</button></div>'};
-  const grp=f=>d.lines.map((l,ix)=>[l,ix]).filter(([l])=>!!l.free===f),gS=grp(false),gF=grp(true),cnt=g=>g.filter(([l])=>l.done).length;
+  const kind=l=>l.free&&!l.short&&!l.gap?'f':(l.of||l.short||l.gap)?'p':'s';
+  const grp=k=>d.lines.map((l,ix)=>[l,ix]).filter(([l])=>kind(l)===k),cnt=g=>g.filter(([l])=>l.done).length;
+  const nm=x=>String(x[0].pn||st.items[x[0].id]?.pn||x[0].name||'');
+  const gS=grp('s'),gP=grp('p').sort((a,b)=>nm(a).localeCompare(nm(b))||(a[0].free?1:0)-(b[0].free?1:0)),gF=grp('f');
   const head=(t,g,cls)=>'<div class="kit-grp '+cls+'"><div class="sec-t">'+t+'</div><span class="kit-cnt">'+cnt(g)+' из '+g.length+'</span></div><div class="kit-bar '+cls+'"><i style="width:'+(g.length?Math.round(cnt(g)*100/g.length):0)+'%"></i></div>';
-  const rows=(gS.length?head('Со склада',gS,'s')+'<p class="note kit-hint">Галочка — взял из лотка, списывается со склада</p>'+gS.map(([l,ix])=>row(l,ix)).join(''):'')
-    +(gF.length?head('Нет на складе',gF,'f')+'<p class="note kit-hint">Взять в другом месте: инструмент, то, чего нет или не хватает. Галочка только отмечает, склад не меняется</p>'+gF.map(([l,ix])=>row(l,ix)).join(''):'');
+  const part=(t,g,cls,hint)=>g.length?head(t,g,cls)+'<p class="note kit-hint">'+hint+'</p>'+g.map(([l,ix])=>row(l,ix)).join(''):'';
+  const rows=part('Есть на складе',gS,'s','Всё есть. Галочка — взял из лотка, списывается со склада')
+    +part('Есть, но не хватает',gP,'p','Бери, сколько есть (галочка списывает). Строка «докупить» — недостающее, отметь, когда найдёшь или докупишь')
+    +part('Нет на складе',gF,'f','Взять в другом месте: инструмент и то, чего на складе нет совсем. Галочка только отмечает, склад не меняется');
   return back('Наборы','kits')+'<h1>'+(d.kit&&done?'Сборка набора':'Новый набор')+'</h1><p class="sub">Взял — поставь галочку. Взял другое количество — впиши его в «взял». Снятая галочка возвращает на склад.</p>'
   +'<form id="kit-form"><div class="field"><label for="kit-name">Борт, заказ или работа</label><input id="kit-name" maxlength="200" required value="'+esc(d.name)+'" placeholder="Например, RA-67000 · замена колеса"></div><div class="field"><label for="kit-who">Кто берёт</label><input id="kit-who" maxlength="120" value="'+esc(d.who)+'"></div>'
   +'<button type="button" class="btn wide kit-scan" data-open-scanner>Сканировать пакет или лоток</button>'
