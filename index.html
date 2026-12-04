@@ -264,7 +264,7 @@ input,select,select option,#label-preview,#jt-scanner,.toast,.jt-box-tabs{backgr
 #kit-ret .btn.pri{margin-top:12px}
 .kit-chk{flex:none;width:26px;height:26px;border-radius:8px;border:2px solid var(--line);display:grid;place-items:center;font:800 15px Manrope,system-ui,sans-serif;color:#0b0f14}
 .kit-chk.on{background:var(--ok,#3fd391);border-color:var(--ok,#3fd391)}
-.kit-done{opacity:.72}
+.kit-done>.ct,.kit-done>.kit-chk{opacity:.72}
 .kit-done .ct b{text-decoration:line-through;text-decoration-thickness:1.5px}
 .kit-bar{height:6px;border-radius:99px;background:var(--line2,rgba(255,255,255,.1));overflow:hidden;margin:-4px 0 10px}
 .kit-bar i{display:block;height:100%;background:var(--ok,#3fd391);border-radius:99px;transition:width .3s}
@@ -295,6 +295,15 @@ input,select,select option,#label-preview,#jt-scanner,.toast,.jt-box-tabs{backgr
 .kit-st.p{background:rgba(255,216,77,.16);color:#ffd84d}
 .kit-st.s{background:rgba(63,211,145,.16);color:var(--ok,#3fd391)}
 .kit-tools{margin:6px 0 10px}
+.kit-buybtn{margin:0 0 10px;border-color:#ffd84d;color:#ffd84d}
+.kit-line{flex-wrap:wrap}
+.kit-buy{flex-basis:100%;display:flex;align-items:center;gap:12px;margin-top:10px;padding:10px 12px;border-radius:10px;border:1px dashed #ffd84d;background:rgba(255,216,77,.06)}
+.kit-buy span{flex:1;min-width:0}
+.kit-buy b{display:block;color:#ffd84d;font-size:15px}
+.kit-buy small{display:block;color:var(--mute);font-size:13px}
+.kit-buy.on{border-style:solid;border-color:var(--ok,#3fd391);background:rgba(63,211,145,.06)}
+.kit-buy.on b{color:var(--ok,#3fd391)}
+.kit-line:has(.kit-buy) .kit-short{display:none}
 .kit-sub{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:6px}
 .kit-sub .kit-st{padding:3px 9px;font-size:12px}
 .kit-cur .ct,.kit-card .ct{min-width:0}
@@ -12206,13 +12215,13 @@ async function operation(action){
 
 /* навигация */
 function go(view,arg){if(pick&&(view!==st.view||arg!==st.arg)){pick=null;pickBar()}if(view==='box'&&(st.view!=='box'||st.arg!==arg)){boxTab='bags';boxQuery='';boxLog=null;boxLoad++}if(view==='list')resultLimit=50;if(view!=='item')st.justAdded=null;if(view!==st.view||arg!==st.arg)st.prev={view:st.view,arg:st.arg};st.view=view;st.arg=arg;render();window.scrollTo(0,0)}
-const tabOf=v=>({needList:'home',kits:'home',kitNew:'home',kitBack:'home',home:'home',box:'home',item:'home',form:'home',list:'list',log:'log',labels:'labels'})[v];
+const tabOf=v=>({buyList:'home',needList:'home',kits:'home',kitNew:'home',kitBack:'home',home:'home',box:'home',item:'home',form:'home',list:'list',log:'log',labels:'labels'})[v];
 function render(){
   tileObserver?.disconnect();
   $('#write-error').hidden=true;
   document.querySelectorAll('.bnav [data-nav]').forEach(b=>b.classList.toggle('on',b.dataset.nav===tabOf(st.view)));
   const ban=st.pending&&st.items[st.pending]?`<div class="banner"><span>Перемещаю «${esc(st.items[st.pending].name)}»: отсканируй QR нового лотка</span><button class="btn" data-cancel>Отмена</button></div>`:'';
-  const V={home,box,item,form,list,log,labels,excelTools,matches,countView,placement,stockForm,returnView,seqIssue,kits,kitNew,kitBack,needList}[st.view]||home;
+  const V={home,box,item,form,list,log,labels,excelTools,matches,countView,placement,stockForm,returnView,seqIssue,kits,kitNew,kitBack,needList,buyList}[st.view]||home;
   $('#app').innerHTML=(st.view==='home'&&st.mode!=='Только на этом устройстве'?'<p class="note" role="status">'+esc(st.mode)+'</p>':'')+ban+V(st.arg);
   if(st.view==='excelTools')loadRule();
   if(st.view==='form')bindForm();
@@ -12289,18 +12298,24 @@ function kitNew(){const d=kitDraft||(kitDraft={name:'',who:'',lines:[]});d.lines
       return '<div class="card seq-row kit-line kit-done" data-hay="'+hay+'"><button type="button" class="kit-chk on" data-kit-chk="'+ix+'" aria-label="Снять отметку">✓</button><div class="ct"><b>'+esc(pn||nm)+'</b><small>'+esc(pn?nm:'')+(l.free?(pn?' · ':'')+'не со склада':'')+'</small><small class="kit-got'+(diff||l.of?' diff':'')+'">'+(l.need!=null?'Надо '+esc(l.of&&!l.free?l.of:l.need)+' · ':'')+'взял '+esc(l.n)+' '+U(l)+(l.at?' · '+esc(l.at):'')+'</small>'+(!l.free&&(l.of||(l.need!=null&&Number(l.n)<Number(l.need)))?'<small class="kit-short">Ещё нужно '+n3((l.of||l.need)-l.n)+' — докупить</small>':'')+'</div></div>'}
     return '<div class="card seq-row kit-line" data-hay="'+hay+'"><button type="button" class="kit-chk" data-kit-chk="'+ix+'" aria-label="Отметить: взял"></button><div class="ct"><b>'+esc(pn||nm)+'</b><small>'+esc(pn?nm+' · ':'')+(l.free?(l.gap?'докупить · не добрали со склада':l.short?'докупить · на складе не хватает':'нет на складе'):esc(addr(bins[i.loc]))+' · есть '+esc(i.qty)+' '+esc(i.unit))+'</small>'+need+'</div>'
       +'<label class="kit-qty"><span>взял</span><input class="seq-n kit-n" data-ix="'+ix+'" type="number" inputmode="decimal" min="0"'+(i?' max="'+esc(i.qty)+'" step="'+kitStep(i.unit)+'"':' step="any"')+' value="'+esc(l.n)+'" aria-label="Сколько взял"></label><button type="button" class="qx" data-kit-del="'+ix+'" aria-label="Убрать из набора">×</button></div>'};
+  const att=new Map(),attached=new Set(),seenPN=new Set();
+  d.lines.forEach((l,ix)=>{if(l.free)return;const pn=normPN(l.pn||st.items[l.id]?.pn);const mine=[];
+    d.lines.forEach((x,j)=>{if(!x.free||attached.has(j))return;if((l.k&&x.gap===l.k)||(x.short&&!x.gap&&pn&&!seenPN.has(pn)&&normPN(x.pn)===pn)){mine.push(j);attached.add(j)}});
+    if(pn)seenPN.add(pn);if(mine.length)att.set(ix,mine)});
+  const buy=(x,j)=>'<div class="kit-buy'+(x.done?' on':'')+'"><button type="button" class="kit-chk'+(x.done?' on':'')+'" data-kit-chk="'+j+'" aria-label="Докупил">'+(x.done?'✓':'')+'</button><span><b>Докупить '+esc(x.n)+' '+U(x)+'</b><small>'+(x.done?'докуплено · '+esc(x.at||''):'отметь, когда докупишь или найдёшь')+'</small></span></div>';
+  const rowFull=(l,ix)=>{let h=row(l,ix);const b=att.get(ix);if(b)h=h.slice(0,-6)+b.map(j=>buy(d.lines[j],j)).join('')+'</div>';return h};
   const kind=l=>l.free&&!l.short&&!l.gap?'f':(l.of||l.short||l.gap)?'p':'s';
-  const grp=k=>d.lines.map((l,ix)=>[l,ix]).filter(([l])=>kind(l)===k),cnt=g=>g.filter(([l])=>l.done).length;
+  const grp=k=>d.lines.map((l,ix)=>[l,ix]).filter(([l,ix])=>(att.has(ix)?'p':kind(l))===k&&!attached.has(ix)),cnt=g=>g.filter(([l])=>l.done).length;
   const nm=x=>String(x[0].pn||st.items[x[0].id]?.pn||x[0].name||'');
   const gS=grp('s'),gP=grp('p').sort((a,b)=>nm(a).localeCompare(nm(b))||(a[0].free?1:0)-(b[0].free?1:0)),gF=grp('f');
   const head=(t,g,cls)=>'<div class="kit-grp '+cls+'"><div class="sec-t">'+t+'</div><span class="kit-cnt">'+cnt(g)+' из '+g.length+'</span></div><div class="kit-bar '+cls+'"><i style="width:'+(g.length?Math.round(cnt(g)*100/g.length):0)+'%"></i></div>';
-  const part=(t,g,cls,hint)=>g.length?head(t,g,cls)+'<p class="note kit-hint">'+hint+'</p>'+g.map(([l,ix])=>row(l,ix)).join(''):'';
+  const part=(t,g,cls,hint)=>g.length?head(t,g,cls)+'<p class="note kit-hint">'+hint+'</p>'+g.map(([l,ix])=>rowFull(l,ix)).join(''):'';
   const rows=part('Есть на складе',gS,'s','Всё есть. Галочка — взял из лотка, списывается со склада')
-    +part('Есть, но не хватает',gP,'p','Бери, сколько есть (галочка списывает). Строка «докупить» — недостающее, отметь, когда найдёшь или докупишь')
+    +part('Есть, но не хватает',gP,'p','Верхняя галочка — взял со склада, сколько есть. Нижняя «Докупить» — отметь, когда докупишь или найдёшь недостающее')
     +part('Нет на складе',gF,'f','Взять в другом месте: инструмент и то, чего на складе нет совсем. Галочка только отмечает, склад не меняется');
   return back('Наборы','kits')+'<h1>'+(d.kit&&done?'Сборка набора':'Новый набор')+'</h1><p class="sub">Взял — поставь галочку. Взял другое количество — впиши его в «взял». Снятая галочка возвращает на склад.</p>'
   +'<form id="kit-form"><div class="field"><label for="kit-name">Борт, заказ или работа</label><input id="kit-name" maxlength="200" required value="'+esc(d.name)+'" placeholder="Например, RA-67000 · замена колеса"></div><div class="field"><label for="kit-who">Кто берёт</label><input id="kit-who" maxlength="120" value="'+esc(d.who)+'"></div>'
-  +'<div class="row2 kit-tools"><button type="button" class="btn" data-open-scanner>Сканировать</button>'+(need?'<button type="button" class="btn" data-need-open>Где что лежит</button>':'')+'</div>'
+  +'<div class="row2 kit-tools"><button type="button" class="btn" data-open-scanner>Сканировать</button>'+(need?'<button type="button" class="btn" data-need-open>Где что лежит</button>':'')+'</div>'+(d.lines.some(l=>l.free)?'<button type="button" class="btn wide kit-buybtn" data-buy-list>Список «Докупить» · '+d.lines.filter(l=>l.free&&!l.done).length+'</button>':'')
   +'<label class="search kit-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><input id="kit-q" type="search" placeholder="Добавить: найди на складе по P/N, названию" autocomplete="off" value="'+esc(d.q||'')+'"></label><div id="kit-found">'+kitFound()+'</div>'
   +(d.lines.length?'<div class="kit-total'+(left?'':' ok')+'">'+(left?'Готово '+done+' из '+d.lines.length+' · осталось '+left:'✓ Всё собрано')+'</div>':'')
   +(d.lines.length>3?'<label class="search kit-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><input id="kit-f" type="search" placeholder="Найти в наборе" autocomplete="off"></label>':'')
@@ -12424,6 +12439,19 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-need-kit],
   if(d.needKit!==undefined&&need){const lines=[],free=[];for(const r of need.rows){const m=needMatch(r);if(!m.take.length){free.push({free:true,pn:r.pn,name:r.name,n:r.n,need:r.n,unit:r.unit||'шт'});continue}if(m.short)free.push({free:true,pn:r.pn,name:r.name,n:m.short,need:m.short,of:r.n,unit:st.items[m.take[0].id]?.unit||r.unit||'шт',short:true});for(const x of m.take){const l=lines.find(y=>y.id===x.id);if(l){l.n=n3(Math.min(Number(st.items[x.id].qty),l.n+x.n));l.need=l.n}else lines.push({...x,need:x.n,...(m.short?{of:r.n}:{})})}}
     const ord=i=>{const b=bins[st.items[i.id]?.loc];return b?[b.rack||99,-(b.shelf||0),slotOf(b)]:[99,0,0]};lines.sort((a,b)=>{const x=ord(a),y=ord(b);return x[0]-y[0]||x[1]-y[1]||x[2]-y[2]});
     kitDraft={name:need.title,who:kitDraft?.who||'',lines:[...lines,...free]};kitSave();go('kitNew');toast('В набор добавлено '+lines.length+' '+plural(lines.length,'позиция','позиции','позиций'))}});
+function buyRows(){const d=kitDraft;return (d?.lines||[]).filter(l=>l.free).map(l=>({pn:l.pn||'',name:l.name||'',n:l.n,unit:l.unit||'шт',why:l.gap?'не добрали со склада':l.short?'на складе не хватает (надо '+l.of+')':'нет на складе',done:!!l.done}))}
+function buyList(){const d=kitDraft,r=buyRows();if(!d)return back('Набор','kitNew')+'<p class="empty">Набор не найден</p>';const left=r.filter(x=>!x.done);
+  return back('Набор','kitNew')+'<h1>Докупить</h1><p class="sub">'+esc(d.name||'')+' · '+left.length+' из '+r.length+' ещё не докуплено</p>'
+  +'<div class="row2 kit-acts"><button class="btn pri" data-buy-xls>Скачать Excel</button><button class="btn" data-buy-share>Отправить текстом</button></div>'
+  +'<div class="nd-stop">'+r.map(x=>'<div class="nd-line'+(x.done?'':' nd-miss')+'"><span><b>'+esc(x.pn||x.name)+'</b><small>'+esc(x.pn&&x.name?x.name+' · ':'')+esc(x.why)+'</small></span><em>'+(x.done?'✓ докуплено':esc(x.n)+' '+esc(x.unit))+'</em></div>').join('')+'</div>'}
+const buyText=()=>{const d=kitDraft,r=buyRows().filter(x=>!x.done);return 'Докупить — '+(d?.name||'')+':\n'+r.map((x,i)=>(i+1)+'. '+(x.pn?x.pn+' ':'')+(x.name&&x.name!==x.pn?x.name+' ':'')+'— '+x.n+' '+x.unit+' ('+x.why+')').join('\n')};
+document.addEventListener('click',e=>{const t=e.target.closest('[data-buy-list],[data-buy-xls],[data-buy-share]');if(!t)return;const d=t.dataset;
+  if(d.buyList!==undefined)return go('buyList');
+  if(d.buyShare!==undefined){const txt=buyText();if(navigator.share)navigator.share({text:txt}).catch(()=>{});else navigator.clipboard?.writeText(txt).then(()=>toast('Список скопирован')).catch(()=>toast('Не удалось скопировать'));return}
+  if(d.buyXls!==undefined){if(!window.XLSX?.utils)return toast('Excel здесь недоступен — отправь текстом');
+    const rows=buyRows().map(x=>({'P/N':x.pn,'Наименование':x.name,'Докупить':x.n,'Ед.':x.unit,'Причина':x.why,'Статус':x.done?'докуплено':'нужно'}));
+    const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),'Докупить');
+    saveFile('Dokupit-'+new Date().toISOString().slice(0,10)+'.xlsx',new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})).then(ok=>ok&&toast('Excel сохранён'))}});
 function groupNorms(){const names=[...new Set(Object.values(st.items).map(i=>i.name).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'));if(!names.length)return '';
   return '<details class="bin-tools"><summary>Нормы «на исходе» для группы</summary><form id="norm-form" class="box"><div class="field"><label for="norm-g">Группа (наименование)</label><select id="norm-g">'+names.map(n=>{const c=Object.values(st.items).filter(i=>i.name===n).length;return '<option value="'+esc(n)+'">'+esc(n)+' · '+c+'</option>'}).join('')+'</select></div><div class="field"><label for="norm-v">Минимальный остаток, шт</label><input id="norm-v" type="number" min="0" step="1" required></div><p class="note">Применится ко всем пакетам группы. Для отдельного пакета норму можно поменять в его карточке.</p><button class="btn pri wide">Применить к группе</button></form></details>'}
 document.addEventListener('submit',e=>{if(e.target.id!=='norm-form')return;e.preventDefault();const g=$('#norm-g').value,v=Math.max(0,Number($('#norm-v').value));
