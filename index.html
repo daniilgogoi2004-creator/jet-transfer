@@ -12273,7 +12273,14 @@ function kitFound(){const d=kitDraft,q=String(d?.q||'').trim().toUpperCase();
   return (tray&&!q?'<div class="kit-tray">'+esc(boxShort(tray))+' · выбери пакеты</div>':'')+(src.length?src.map(i=>'<button type="button" class="card kit-pick'+(have.has(i.id)?' on':'')+'" data-kit-add="'+esc(i.id)+'"><span class="ct"><b>'+esc(i.pn||i.name)+'</b><small>'+esc(i.pn?i.name+' · ':'')+esc(addr(bins[i.loc]))+' · есть '+esc(i.qty)+' '+esc(i.unit||'шт')+'</small></span><span class="kit-plus">'+(have.has(i.id)?'✓':'+')+'</span></button>').join(''):'<p class="note">Ничего не найдено</p>')}
 const kitHay=(...v)=>esc(v.filter(Boolean).join(' ').toUpperCase());
 const kitFilter=(sel,q)=>{q=String(q||'').trim().toUpperCase();document.querySelectorAll(sel).forEach(r=>{r.hidden=!!q&&!r.dataset.hay.includes(q)})};
-function kitNew(){const d=kitDraft||(kitDraft={name:'',who:'',lines:[]});d.lines=d.lines.filter(l=>l.done||l.free||st.items[l.id]);
+function kitMigrate(d){if(d.v2||!need||need.title!==d.name||d.lines.some(l=>l.need!=null||l.free))return;
+  const used=new Set();
+  for(const r of need.rows){const p=normPN(r.pn),mine=d.lines.filter(l=>!used.has(l)&&!l.free&&(p?[l.pn,st.items[l.id]?.pn,l.id].some(v=>normPN(v)===p):String(l.name||st.items[l.id]?.name||'').toLowerCase()===String(r.name||'').toLowerCase()));
+    if(!mine.length){d.lines.push({free:true,pn:r.pn,name:r.name,n:r.n,need:r.n,unit:r.unit||'шт'});continue}
+    mine.forEach(l=>{used.add(l);l.need=Number(l.n)});const tot=n3(mine.reduce((x,l)=>x+Number(l.n),0));
+    if(tot<r.n){mine.forEach(l=>{l.of=r.n});d.lines.push({free:true,short:true,pn:r.pn,name:r.name,n:n3(r.n-tot),need:n3(r.n-tot),of:r.n,unit:st.items[mine[0].id]?.unit||r.unit||'шт'})}}
+  d.v2=true;kitSave()}
+function kitNew(){const d=kitDraft||(kitDraft={name:'',who:'',lines:[]});d.lines=d.lines.filter(l=>l.done||l.free||st.items[l.id]);kitMigrate(d);
   const done=d.lines.filter(l=>l.done).length,left=d.lines.length-done,U=l=>esc(l.unit||'шт');
   const row=(l,ix)=>{const i=l.free?null:st.items[l.id],pn=l.pn||i?.pn,nm=l.name||i?.name;
     const need=l.need==null?'':l.of&&!l.free?'<small class="kit-need">Надо '+esc(l.of)+' · на складе только '+esc(l.need)+' — бери '+esc(l.need)+'</small><small class="kit-short">Не хватает '+n3(l.of-l.need)+' — докупить</small>':l.short?'<small class="kit-need">Надо '+esc(l.of)+' · не хватает '+esc(l.need)+' '+U(l)+'</small>':'<small class="kit-need">Надо '+esc(l.need)+' '+U(i||l)+'</small>';
