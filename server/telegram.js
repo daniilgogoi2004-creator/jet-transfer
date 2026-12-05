@@ -176,6 +176,19 @@ async function startBot(db,hash){
   }
   const group=process.env.BOT_GROUP_ID;
   db.exec('CREATE TABLE IF NOT EXISTS bot_group_cards(chat TEXT,kit TEXT,message INTEGER,body TEXT,PRIMARY KEY(chat,kit))');
+  db.exec('CREATE TABLE IF NOT EXISTS bot_group_events(chat TEXT,kind TEXT,kit TEXT,PRIMARY KEY(chat,kind,kit))');
+  async function groupEvents(){
+    if(!group||!/^-[0-9]+$/.test(group)) return;
+    const rows=db.prepare("SELECT kind,kit_id,MIN(id) AS id FROM notifications WHERE kind IN ('shortage','in_work','closed') GROUP BY kind,kit_id ORDER BY id").all();
+    for(const n of rows){
+      if(db.prepare('SELECT 1 FROM bot_group_events WHERE chat=? AND kind=? AND kit=?').get(group,n.kind,n.kit_id)) continue;
+      const k=docs('kits').find(x=>x.id===n.kit_id);
+      if(!k|| (k.status==='closed'&&n.kind!=='closed')) continue;
+      const title={shortage:'Требуется закупка / проверка наличия',in_work:'Сборка завершена',closed:'Заявка закрыта'}[n.kind];
+      await call('sendMessage',{chat_id:group,text:title+'\n'+kitText(k)});
+      db.prepare('INSERT OR IGNORE INTO bot_group_events VALUES(?,?,?)').run(group,n.kind,n.kit_id);
+    }
+  }
   async function syncGroup(){
     if(!group||!/^-[0-9]+$/.test(group)) return;
     for(const k of docs('kits')){try{
@@ -213,7 +226,7 @@ async function startBot(db,hash){
   poll();
   for(;;){
     try{await daily();}catch{ /* retry */ }
-    try{await syncGroup();}catch{ /* retry on next cycle */ }
+    try{await syncGroup();await groupEvents();}catch{ /* retry on next cycle */ }
     for(const n of db.prepare("SELECT n.id,n.text,u.tg_chat_id FROM notifications n JOIN users u ON u.id=n.recipient WHERE delivery='pending' AND active=1 AND (role IN ('chief','dev') OR n.kind LIKE 'assignment:%') AND tg_chat_id IS NOT NULL ORDER BY n.id LIMIT 40").all()){
       try{
         for(let i=0;i<n.text.length;i+=4000) await call('sendMessage',{chat_id:n.tg_chat_id,text:n.text.slice(i,i+4000)});
