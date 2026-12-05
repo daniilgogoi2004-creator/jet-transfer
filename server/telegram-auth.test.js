@@ -35,7 +35,7 @@ test('rejects missing auth_date and malformed or unsafe Telegram user ids',()=>{
   const p=new URLSearchParams();
   if(authDate)p.set('auth_date',String(Math.floor(Date.now()/1000)));
   if(user!==undefined)p.set('user',JSON.stringify(user));
-  const data=Array.from(p.entries()).sort(([a],[b])=>a<b?-1:a>b?1:0).map(([k,v])=>k+'='+v).join('\\n');
+  const data=Array.from(p.entries()).sort(([a],[b])=>a<b?-1:a>b?1:0).map(([k,v])=>k+'='+v).join('\n');
   const secret=crypto.createHmac('sha256','WebAppData').update(token).digest();
   p.set('hash',crypto.createHmac('sha256',secret).update(data).digest('hex'));
   return p.toString();
