@@ -103,6 +103,43 @@ app.post('/api/kits/:id/assignment',(req,res)=>{
 });
 app.get('/api/assignees',(req,res)=>res.json(db.prepare('SELECT login,full_name,position FROM users WHERE active=1 ORDER BY full_name').all()));
 const admin=(req,res,next)=>req.user.role==='staff'?res.sendStatus(403):next();
+
+db.exec("CREATE TABLE IF NOT EXISTS staff_tasks(id TEXT PRIMARY KEY,title TEXT NOT NULL,board TEXT NOT NULL,due TEXT NOT NULL,assignee INTEGER NOT NULL REFERENCES users(id),creator INTEGER NOT NULL REFERENCES users(id),status TEXT NOT NULL CHECK(status IN ('assigned','working','review','done')),created INTEGER NOT NULL,updated INTEGER NOT NULL)");
+const taskManager=u=>['chief','dev'].includes(u.role);
+function taskNotice(task,user,recipient,kind,message){
+  db.prepare("INSERT OR IGNORE INTO notifications(created,kind,text,kit_id,user_id_from,recipient,delivery) VALUES(?,?,?,?,?,?,?)").run(Date.now(),'assignment:task:'+kind,message,'task:'+task.id,user.id,recipient,'pending');
+}
+app.get('/api/tasks',(req,res)=>{
+  const sql='SELECT t.*,u.full_name AS assignee_name,c.full_name AS creator_name FROM staff_tasks t JOIN users u ON u.id=t.assignee JOIN users c ON c.id=t.creator';
+  res.json(taskManager(req.user)?db.prepare(sql+' ORDER BY t.created DESC').all():db.prepare(sql+' WHERE t.assignee=? ORDER BY t.created DESC').all(req.user.id));
+});
+app.post('/api/tasks',(req,res)=>{
+  if(!taskManager(req.user))fail(403,'Недостаточно прав');
+  const {title,board='',due='',login}=req.body||{};
+  if(typeof title!=='string'||!title.trim()||title.length>1000||typeof board!=='string'||board.length>40||typeof due!=='string'||(due&&!/^\d{4}-\d{2}-\d{2}$/.test(due)))fail(400,'Проверь поля задачи');
+  const dest=db.prepare('SELECT id FROM users WHERE login=? AND active=1').get(normalize(login));
+  if(!dest)fail(400,'Сотрудник не найден');
+  const task={id:crypto.randomUUID(),title:title.trim(),board:board.trim(),due,assignee:dest.id,creator:req.user.id,status:'assigned',created:Date.now()};
+  db.transaction(()=>{
+    db.prepare('INSERT INTO staff_tasks VALUES(?,?,?,?,?,?,?,?,?)').run(task.id,task.title,task.board,task.due,task.assignee,task.creator,task.status,task.created,task.created);
+    taskNotice(task,req.user,dest.id,'new','Новая задача: '+task.title+(task.board?'\nБорт: '+task.board:'')+(due?'\nСрок: '+due:'')+'\nНазначил: '+req.user.full_name);
+  })();
+  res.status(201).json({ok:true,id:task.id});
+});
+app.post('/api/tasks/:id/status',(req,res)=>{
+  const status=req.body?.status;
+  db.transaction(()=>{
+    const t=db.prepare('SELECT * FROM staff_tasks WHERE id=?').get(req.params.id);
+    if(!t)fail(404,'Задача не найдена');
+    const employee=t.assignee===req.user.id,manager=taskManager(req.user);
+    if(!employee&&!manager)fail(403,'Недостаточно прав');
+    if(!((employee&&t.status==='assigned'&&status==='working')||(employee&&t.status==='working'&&status==='review')||(manager&&t.status==='review'&&['done','working'].includes(status))))fail(409,'Недопустимый переход статуса');
+    db.prepare('UPDATE staff_tasks SET status=?,updated=? WHERE id=?').run(status,Date.now(),t.id);
+    const recipient=status==='review'?t.creator:t.assignee;
+    taskNotice(t,req.user,recipient,status+':'+crypto.randomUUID(),(status==='review'?'Задача на проверке: ':status==='done'?'Задача принята: ':'Задача в работе: ')+t.title);
+  })();
+  res.json({ok:true});
+});
 app.use('/api/users',admin);
 app.get('/api/users',(req,res)=>res.json(db.prepare('SELECT '+fields+' FROM users ORDER BY full_name').all()));
 app.post('/api/users',async(req,res)=>{
