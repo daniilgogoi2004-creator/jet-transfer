@@ -20,10 +20,10 @@ The raw `initData` must only be sent over HTTPS and must never be logged. The se
 
 ## Bot behavior
 
-- Private reply keyboard: one primary action, `Открыть склад`.
-- Persistent Telegram menu button: configured with `setChatMenuButton` when the bot starts.
+- Persistent Telegram menu button: the single `Открыть склад` launcher, configured with `setChatMenuButton` when the bot starts. The duplicate Web App button is not repeated in the reply keyboard.
+- Private reply keyboard: role-aware navigation for `Заявки`, `Поиск деталей`, and `Профиль`; managers additionally see `Отчёт`, `Сотрудники`, and `Создать заявку`. The employee-management submenu has a visible `Назад` action.
 - Work group: existing request cards and lifecycle notifications include a link back to Jet Transfer.
-- Existing notification delivery and group actions remain in place. Legacy private command handlers are retained in code for compatibility, but are no longer shown in the main reply keyboard.
+- Existing notification delivery and group actions remain in place. Legacy private command handlers remain available through the visible navigation.
 
 ## Release checklist
 
@@ -45,6 +45,6 @@ Implemented in the draft branch:
 - Frontend SDK integration before normal account loading.
 - Private Mini App launch button and persistent menu-button configuration.
 - Links from work-group request cards and lifecycle notifications.
-- Automated signature, tampering, expiry, malformed-payload, frontend order, PWA manifest, bot URL, group-link, persistent-menu, and simplified-keyboard tests.
+- Automated signature, tampering, expiry, malformed-payload, frontend order, PWA manifest, bot URL, group-link, persistent-menu, role-aware navigation, and back-navigation tests.
 
 GitHub Actions has passed through commit `d112f66`. The final menu-only assertion commit `d27bb67` also passed CI. Real Telegram device tests and production deployment have not yet been performed. No production service or database has been changed by this branch.
