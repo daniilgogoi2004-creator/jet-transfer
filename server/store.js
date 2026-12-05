@@ -131,6 +131,17 @@ const transact=db.transaction(({reads=[],writes=[],adds=[],restore=false},user)=
     if(data!==null && (!data || typeof data!=='object'||Array.isArray(data))) fail(400,'Некорректный документ');
     const old=value(col,id);
     if(col==='kits' && data){writeKit(id,data,user,old,restore);continue;}
+    // Do not allow a later return or deletion to invalidate an allocated issue.
+    if(col==='log' && old?.act==='out' && db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='aircraft_allocations'").get()){
+      const assigned=db.prepare('SELECT allocation FROM aircraft_allocations WHERE issue_id=?').get(id);
+      if(assigned){
+        const total=JSON.parse(assigned.allocation).reduce((n,a)=>n+Math.round(a.qty*1000),0);
+        const legacy=/^(?:Взял|Списано)\s+(\d+(?:[.,]\d+)?)\s+(шт|уп|м|кг|л), осталось/.exec(data?.note||'');
+        const issued=data?.issued??(legacy?Number(legacy[1].replace(',','.')):0);
+        const remaining=Math.round(issued*1000)-Math.round((data?.returned??0)*1000);
+        if(total>0&&(!data||data.act!=='out'||data.kit!==old.kit||!Number.isSafeInteger(remaining)||remaining<total)) fail(409,'Сначала скорректируйте распределение расхода по бортам');
+      }
+    }
     if(col==='log' && data){
       data.by=old?.by||actor(user);data.t ||= now();
       if(!old && !restore){
