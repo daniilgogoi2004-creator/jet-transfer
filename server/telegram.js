@@ -3,8 +3,10 @@ const {assignKit,transact,setPhoto}=require('./store');
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function startBot(db,hash){
   if(!process.env.BOT_TOKEN) return;
+  const dispatcher=process.env.BOT_PROXY_URL?new (require('undici').ProxyAgent)(process.env.BOT_PROXY_URL):undefined;
+  const tgFetch=(url,options)=>fetch(url,{...options,...(dispatcher?{dispatcher}:{})});
   async function call(method,body){
-    const res=await fetch('https://api.telegram.org/bot'+process.env.BOT_TOKEN+'/'+method,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(35000)});
+    const res=await tgFetch('https://api.telegram.org/bot'+process.env.BOT_TOKEN+'/'+method,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(35000)});
     const result=await res.json();
     if(!result.ok) throw Error('Telegram временно недоступен');
     return result.result;
@@ -27,7 +29,7 @@ async function startBot(db,hash){
       if(!row?.data) return send('Отправьте фото с ID пакета в подписи.');
       const f=await call('getFile',{file_id:m.photo.at(-1).file_id});
       if(!f.file_path||f.file_size>5000000) return send('Фото слишком большое.');
-      const response=await fetch('https://api.telegram.org/file/bot'+process.env.BOT_TOKEN+'/'+f.file_path,{signal:AbortSignal.timeout(30000)});
+      const response=await tgFetch('https://api.telegram.org/file/bot'+process.env.BOT_TOKEN+'/'+f.file_path,{signal:AbortSignal.timeout(30000)});
       if(!response.ok) return send('Не удалось получить фото.');
       const jpeg=Buffer.from(await response.arrayBuffer());
       if(jpeg.length>5000000||jpeg[0]!==255||jpeg[1]!==216) return send('Требуется JPEG до 5 МБ.');
