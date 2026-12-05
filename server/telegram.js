@@ -98,6 +98,17 @@ async function startBot(db,hash){
     if(wizard){
       if(!manager){clear();return send('Недостаточно прав.');}
       const d=JSON.parse(wizard.data),fields=['surname','name','patronymic','position','login'];
+      if(d.step===10){
+        const selected=d.choices.find(x=>x.label===t);
+        if(!selected)return ask('Выберите сотрудника из списка или отмените.');
+        d.target=selected.login;d.step=11;put(d);
+        return call('sendMessage',{chat_id:m.chat.id,text:(d.active?'Отключить ':'Восстановить ')+selected.label+'?',reply_markup:{keyboard:[['Подтвердить','Отмена']],resize_keyboard:true}});
+      }
+      if(d.step===11){
+        if(t!=='Подтвердить')return ask('Подтвердите действие или отмените.');
+        const changed=db.transaction(()=>{const fresh=db.prepare('SELECT role FROM users WHERE id=? AND active=1').get(u.id);if(!fresh||!['chief','dev'].includes(fresh.role))return false;const result=db.prepare("UPDATE users SET active=?,updated=? WHERE login=? AND role='staff' AND active=?").run(1-d.active,Date.now(),d.target,d.active);if(result.changes){audit(u,d.target,d.active?'disable':'enable');db.prepare('DELETE FROM sessions WHERE user_id=(SELECT id FROM users WHERE login=?)').run(d.target);}clear();return !!result.changes;})();
+        await send(changed?'Доступ обновлён.':'Состояние уже изменилось или доступ запрещён.');return staffMenu();
+      }
       if(d.step<5){
         if(!t||t.length>120||t.startsWith('/'))return ask('Введите корректное значение или нажмите Отмена.');
         if(d.step===4){
@@ -120,6 +131,14 @@ async function startBot(db,hash){
     if(t==='Список сотрудников'){
       if(!manager)return send('Недостаточно прав.');
       return send(db.prepare('SELECT login,full_name,position,active FROM users ORDER BY full_name').all().map(x=>x.full_name+' — '+x.position+' · '+x.login+' · '+(x.active?'Активен':'Отключён')).join('\n')||'Нет сотрудников.');
+    }
+    if(t==='Отключить сотрудника'||t==='Восстановить сотрудника'){
+      if(!manager)return send('Недостаточно прав.');
+      const active=t==='Отключить сотрудника'?1:0;
+      const choices=db.prepare("SELECT login,full_name FROM users WHERE role='staff' AND active=? ORDER BY full_name").all(active);
+      if(!choices.length)return send('Нет подходящих сотрудников.');
+      put({step:10,active,choices:choices.map(x=>({login:x.login,label:x.full_name+' ('+x.login+')'}))});
+      return call('sendMessage',{chat_id:m.chat.id,text:'Выберите сотрудника.',reply_markup:{keyboard:[...choices.map(x=>[x.full_name+' ('+x.login+')']),['Отмена']],resize_keyboard:true}});
     }
     if(['Отключить сотрудника','Восстановить сотрудника','Журнал сотрудников'].includes(t)){
       if(!manager)return send('Недостаточно прав.');
