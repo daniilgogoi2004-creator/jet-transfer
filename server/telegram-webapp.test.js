@@ -23,6 +23,11 @@ test('Telegram initData is exchanged before the existing account session is load
 test('bot exposes the confirmed HTTPS warehouse URL as Mini App launch button',()=>{
  assert.match(telegram,/web_app:\{url:process\.env\.WEBAPP_URL\|\|'https:\/\/212-193-50-33\.sslip\.io\/'\}/);
 });
+test('group cards and lifecycle notifications link back to Jet Transfer',()=>{
+ assert.match(telegram,/buttons\.push\(\[\{text:'Открыть Jet Transfer',url:process\.env\.WEBAPP_URL\|\|'https:\/\/212-193-50-33\.sslip\.io\/'\}\]\)/);
+ assert.match(telegram,/text:title\+'\\n'\+kitText\(k\),reply_markup:\{inline_keyboard:/);
+ assert.match(telegram,/in_work:'Заявка взята в работу'/);
+});
 test('PWA manifest is configured for home-screen installation',()=>{
  assert.equal(manifest.display,'standalone');
  assert.ok(manifest.icons.some(i=>i.sizes==='192x192'));
