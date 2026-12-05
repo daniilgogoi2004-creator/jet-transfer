@@ -73,6 +73,8 @@ async function startBot(db,hash){
           db.transaction(()=>{
             const fresh=db.prepare('SELECT * FROM users WHERE id=? AND active=1').get(u.id);
             if(!fresh||!['chief','dev'].includes(fresh.role))throw Error('Недостаточно прав.');
+            const pending=db.prepare('SELECT data FROM kit_wizard WHERE user_id=? AND expires>?').get(u.id,Date.now());
+            if(!pending||pending.data!==kw.data)throw Error('Подтверждение уже обработано или устарело.');
             transact({writes:[{col:'kits',id,data:{kit:id,name:d.name,who:fresh.full_name,status:'new',rows:d.rows.map(r=>({pn:r.pn,name:'',n:r.qty,unit:'шт'})),lines:[],version:0}}]},fresh);
             if(d.target)assignKit(id,'assign',fresh,d.target);
             kc();
