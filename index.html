@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ru">
-<head>
+<head><script src="https://telegram.org/js/telegram-web-app.js"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#101722"><link rel="icon" type="image/png" href="icons/icon-192.png"><link rel="apple-touch-icon" href="icons/icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Склад JT"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Склад · Джет Трансфер</title>
@@ -12165,6 +12165,11 @@ function loginScreen(message=''){
   form.onsubmit=async e=>{e.preventDefault();try{await api('login',Object.fromEntries(new FormData(form)));location.reload()}catch(err){error.textContent=err.message}};
 }
 async function connectAccount(){
+  const tg=window.Telegram?.WebApp;
+  if(tg?.initData){
+    try{tg.ready();tg.expand();await api('telegram/login',{initData:tg.initData});sessionStorage.removeItem('jt-account')}
+    catch(e){if(e.status===403){loginScreen('Сначала привяжи Telegram в профиле Jet Transfer.');return false}loginScreen(e.message||'Не удалось войти через Telegram.');return false}
+  }
   try{account=await api('me');sessionStorage.setItem('jt-account',JSON.stringify(account))}
   catch(e){if(e.status===401)sessionStorage.removeItem('jt-account');
     account=JSON.parse(sessionStorage.getItem('jt-account')||'null');
