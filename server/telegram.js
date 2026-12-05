@@ -223,9 +223,22 @@ async function startBot(db,hash){
       db.prepare('INSERT OR IGNORE INTO bot_daily VALUES(?,?)').run(day,u.id);
     }
   }
+  db.exec('CREATE TABLE IF NOT EXISTS bot_reminders(kit TEXT,recipient INTEGER,day TEXT,PRIMARY KEY(kit,recipient,day))');
+  async function reminders(){
+    const hours=Number(process.env.BOT_REMINDER_HOURS||0);
+    if(!Number.isFinite(hours)||hours<1) return;
+    const day=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+    for(const k of docs('kits')){
+      if(!['new','assembling'].includes(k.status)||!k.assembler||!(Date.now()-Date.parse(k.t_updated)>=hours*3600000)) continue;
+      const u=db.prepare('SELECT id,tg_chat_id FROM users WHERE login=? AND active=1').get(k.assembler.login);
+      if(!u?.tg_chat_id||db.prepare('SELECT 1 FROM bot_reminders WHERE kit=? AND recipient=? AND day=?').get(k.id,u.id,day)) continue;
+      await call('sendMessage',{chat_id:u.tg_chat_id,text:'Напоминание: заявка ожидает завершения.\n'+kitText(k)});
+      db.prepare('INSERT OR IGNORE INTO bot_reminders VALUES(?,?,?)').run(k.id,u.id,day);
+    }
+  }
   poll();
   for(;;){
-    try{await daily();}catch{ /* retry */ }
+    try{await daily();await reminders();}catch{ /* retry */ }
     try{await syncGroup();await groupEvents();}catch{ /* retry on next cycle */ }
     for(const n of db.prepare("SELECT n.id,n.text,u.tg_chat_id FROM notifications n JOIN users u ON u.id=n.recipient WHERE delivery='pending' AND active=1 AND (role IN ('chief','dev') OR n.kind LIKE 'assignment:%') AND tg_chat_id IS NOT NULL ORDER BY n.id LIMIT 40").all()){
       try{
