@@ -12445,7 +12445,7 @@ async function operation(action){
 }
 
 /* навигация */
-function go(view,arg){if(pick&&(view!==st.view||arg!==st.arg)){pick=null;pickBar()}if(view==='box'&&(st.view!=='box'||st.arg!==arg)){boxTab='bags';boxQuery='';boxLog=null;boxLoad++}if(view==='list')resultLimit=50;if(view!=='item')st.justAdded=null;if(view!==st.view||arg!==st.arg)st.prev={view:st.view,arg:st.arg};st.view=view;st.arg=arg;render();window.scrollTo(0,0)}
+function go(view,arg){if(pick&&(view!==st.view||arg!==st.arg)){pick=null;pickBar()}if(view==='box'&&(st.view!=='box'||st.arg!==arg)){boxTab='bags';boxQuery='';boxLog=null;boxLoad++}if(view==='list')resultLimit=50;if(view!=='item')st.justAdded=null;if(view!==st.view||arg!==st.arg)st.prev={view:st.view,arg:st.arg};if(view==='tasks'&&st.view!=='tasks'){staffTaskReady=false;staffTaskError=''}st.view=view;st.arg=arg;render();window.scrollTo(0,0)}
 const tabOf=v=>({overview:'overview',tasks:'tasks',aircraft:'aircraft',kitReport:'kits',buyList:'kits',needList:'kits',kits:'kits',kitNew:'kits',kitBack:'kits',home:'home',box:'home',item:'home',form:'home',list:'list',log:'log',labels:'labels'})[v];
 function render(){
   if(hosted&&!account)return;
@@ -12809,10 +12809,42 @@ function overview(){
     ${workRows(rows.slice(0,5))||'<p class="note">Активных заявок пока нет</p>'}</section>
     <details class="crm-mobile-links"><summary>Разделы CRM</summary><button class="btn" data-nav="tasks">Задачи</button><button class="btn" data-nav="aircraft">Воздушные суда</button>${manager()?button('Сотрудники','users'):''}</details>`+home();
 }
-function tasks(){
-  const rows=activeWork();
-  return back('Обзор','overview')+'<h1>Задачи по заявкам</h1>'+ (workRows(rows)||'<p class="empty">Открытых задач пока нет</p>');
+let staffTasks=[],staffAssignees=[],staffTaskError='',staffTaskLoading=false,staffTaskReady=false;
+async function loadStaffTasks(){
+  if(staffTaskLoading)return;
+  staffTaskLoading=true;staffTaskError='';
+  try{staffTasks=await api('tasks');if(manager())staffAssignees=await api('assignees');staffTaskReady=true}
+  catch(e){staffTaskError=e.message}
+  finally{staffTaskLoading=false;if(st.view==='tasks')render()}
 }
+let taskEmployeeFilter='',taskStatusFilter='';
+document.addEventListener('change',e=>{
+  if(e.target.id==='task-employee-filter'){taskEmployeeFilter=e.target.value;render()}
+  if(e.target.id==='task-status-filter'){taskStatusFilter=e.target.value;render()}
+});
+function tasks(){
+  if(hosted&&!staffTaskReady&&!staffTaskLoading&&!staffTaskError)queueMicrotask(loadStaffTasks);
+  const labels={assigned:'Назначена',working:'В работе',review:'На проверке',done:'Выполнена'};
+  const btn=(t,s,label)=>'<button class="btn" data-task-id="'+esc(t.id)+'" data-task-status="'+s+'">'+label+'</button>';
+  const form=manager()&&hosted&&staffTaskReady?'<form id="staff-task-form" class="crm-panel"><h2>Назначить задачу</h2><div class="field"><label>Сотрудник</label><select name="login" required><option value="">Выбрать</option>'+staffAssignees.map(u=>'<option value="'+esc(u.login)+'">'+esc(u.full_name)+'</option>').join('')+'</select></div><div class="field"><label>Поручение</label><textarea name="title" required maxlength="1000"></textarea></div><div class="field"><label>Борт (необязательно)</label><input name="board" maxlength="40"></div><div class="field"><label>Срок</label><input type="date" name="due"></div><button class="btn pri wide">Назначить</button></form>':'';
+  const today=new Date();const day=today.getFullYear()+'-'+String(today.getMonth()+1).padStart(2,'0')+'-'+String(today.getDate()).padStart(2,'0');
+  const overdue=t=>t.status!=='done'&&t.due&&t.due<day;
+  const filters='<div class="crm-panel"><div class="field"><label>Статус</label><select id="task-status-filter"><option value="">Все активные</option>'+Object.entries(labels).filter(([k])=>k!=='done').map(([k,l])=>'<option value="'+k+'" '+(taskStatusFilter===k?'selected':'')+'>'+l+'</option>').join('')+'</select></div>'+(manager()?'<div class="field"><label>Сотрудник</label><select id="task-employee-filter"><option value="">Все сотрудники</option>'+staffAssignees.map(u=>'<option value="'+esc(u.login)+'" '+(taskEmployeeFilter===u.login?'selected':'')+'>'+esc(u.full_name)+'</option>').join('')+'</select></div>':'')+'<p class="note">Просрочено: '+staffTasks.filter(overdue).length+'</p></div>';
+  return back('Обзор','overview')+'<h1>Задачи сотрудников</h1>'+filters+(!hosted?'<p class="note">Доступно после входа на сервере.</p>':'<button class="btn wide" data-task-refresh>Обновить</button>')+(staffTaskError?'<p class="note">'+esc(staffTaskError)+'</p>':'')+form+
+  staffTasks.filter(t=>t.status!=='done'&&(!taskEmployeeFilter||t.assignee_login===taskEmployeeFilter)&&(!taskStatusFilter||t.status===taskStatusFilter)).map(t=>'<section class="crm-panel"><h2>'+esc(t.title)+'</h2><p class="note">'+esc(t.assignee_name)+' · '+esc(labels[t.status]||t.status)+(t.board?' · '+esc(t.board):'')+(t.due?' · до '+esc(t.due):'')+(overdue(t)?' · <strong style="color:#e06b6b">Просрочена</strong>':'')+'</p><div class="row2">'+(t.assignee_login===account?.login&&t.status==='assigned'?btn(t,'working','Взять в работу'):'')+(t.assignee_login===account?.login&&t.status==='working'?btn(t,'review','На проверку'):'')+(manager()&&t.status==='review'?btn(t,'done','Принять')+btn(t,'working','На доработку'):'')+'</div></section>').join('')+(!staffTasks.length?'<p class="empty">'+(staffTaskReady?'Нет задач':'Загрузка задач…')+'</p>':'')+(staffTasks.some(t=>t.status==='done')?'<details class="crm-panel"><summary>Выполненные задачи · '+staffTasks.filter(t=>t.status==='done').length+'</summary>'+staffTasks.filter(t=>t.status==='done').map(t=>'<div class="crm-row"><span><b>'+esc(t.title)+'</b><small>'+esc(t.assignee_name)+(t.board?' · '+esc(t.board):'')+'</small></span><em>Принята</em></div>').join('')+'</details>':'');
+}
+document.addEventListener('submit',async e=>{
+  if(e.target.id!=='staff-task-form')return;e.preventDefault();
+  const f=e.target,b=f.querySelector('button');b.disabled=true;
+  try{await api('tasks',Object.fromEntries(new FormData(f)));await loadStaffTasks();toast('Задача назначена')}
+  catch(err){toast(err.message)}finally{b.disabled=false}
+});
+document.addEventListener('click',async e=>{
+  if(e.target.closest('[data-task-refresh]'))return loadStaffTasks();
+  const b=e.target.closest('[data-task-status]');if(!b)return;b.disabled=true;
+  try{await api('tasks/'+encodeURIComponent(b.dataset.taskId)+'/status',{status:b.dataset.taskStatus});await loadStaffTasks()}
+  catch(err){toast(err.message)}finally{b.disabled=false}
+});
 function aircraft(){
   const byBoard=new Map();
   for(const row of activeWork()){
