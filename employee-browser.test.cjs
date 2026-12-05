@@ -4,7 +4,10 @@ const fs = require('node:fs');
 const html = fs.readFileSync('index.html','utf8');
 const start=html.indexOf('function users(){'),end=html.indexOf('async function showUsers()',start);
 assert(start>=0&&end>start);
-const functions=html.slice(start,end);
+const submitStart=html.indexOf("document.addEventListener('submit',async e=>{",end);
+const submitEnd=html.indexOf("document.addEventListener('click',async e=>{",submitStart);
+assert(submitStart>=0&&submitEnd>submitStart);
+const functions=html.slice(start,end)+html.slice(submitStart,submitEnd);
 const styles=[...html.matchAll(/<style(?:\s[^>]*)?>([\s\S]*?)<\/style>/gi)].map(m=>m[1]).join('\n');
 (async()=>{
  const browser=await chromium.launch({headless:true});
@@ -16,6 +19,10 @@ const styles=[...html.matchAll(/<style(?:\s[^>]*)?>([\s\S]*?)<\/style>/gi)].map(
  const account={role:'chief'};
  const userList=[{id:1,full_name:'Тестовый Инженер',position:'Инженер',role:'staff',login:'test',active:1,experience_years:37,specialization:'Ремонт двигателей Continental и Lycoming'},{id:2,full_name:'Тестовый Руководитель',position:'Руководитель',role:'chief',login:'chief',active:1}];
  let editUser=userList[0];
+ window.savedRequests=[];
+ const api=async (...args)=>{window.savedRequests.push(args)};
+ const showUsers=async()=>{document.querySelector("#app").innerHTML=users()};
+ const toast=message=>{throw Error(message)};
  const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const back=()=>'<button>Назад</button>';
  const button=(label,action)=>'<button data-account="'+action+'">'+esc(label)+'</button>';
@@ -33,6 +40,17 @@ const styles=[...html.matchAll(/<style(?:\s[^>]*)?>([\s\S]*?)<\/style>/gi)].map(
  await page.locator('[name=experience_years]').fill('101');
  assert.equal(await page.locator('[name=experience_years]').evaluate(e=>e.checkValidity()),false);
  await page.screenshot({path:'employee-form-'+width+'.png',fullPage:true});
+ await page.locator('[name=experience_years]').fill('38');
+ await page.locator('[name=specialization]').fill('Обновленная специализация');
+ await page.locator('#user-edit button').click();
+ await page.waitForSelector('.employee-card');
+ const requests=await page.evaluate(()=>window.savedRequests);
+ assert.equal(requests.length,1);
+ assert.equal(requests[0][0],'users/1');
+ assert.equal(requests[0][2],'PATCH');
+ assert.equal(requests[0][1].experience_years,38);
+ assert.equal(requests[0][1].specialization,'Обновленная специализация');
+ assert.equal('password' in requests[0][1],false);
  await page.close();
  }
  }finally{await browser.close()}
