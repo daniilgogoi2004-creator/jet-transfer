@@ -1,7 +1,7 @@
 name: Telegram server tests
 on:
   push:
-    branches: [telegram-workflow]
+    branches: [telegram-workflow, telegram-mini-app]
   pull_request:
     branches: [main]
 jobs:
