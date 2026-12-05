@@ -12203,7 +12203,7 @@ function notifications(){return back('Профиль','profile')+'<h1>Уведо
 let userList=[],editUser=null;
 function users(){return back('Профиль','profile')+'<h1>Пользователи</h1>'+button('Добавить пользователя','add')+userList.map(u=>'<article class="box"><b>'+esc(u.full_name)+'</b><p>'+[u.position,u.login,u.role,u.active?'Активен':'Отключён'].map(esc).join(' · ')+'</p>'+(u.role==='dev'&&account.role!=='dev'?'':button('Изменить / сбросить пароль','edit-'+u.id)+button(u.active?'Отключить':'Включить','active-'+u.id))+'</article>').join('')}
 function userForm(){
-  const u=editUser||{},fields=[['full_name','ФИО'],['position','Должность'],...(!u.id?[['login','Логин']]:[]),['password',u.id?'Новый пароль (для сброса)':'Пароль']];
+  const u=editUser||{},fields=[['full_name','ФИО'],['position','Должность'],['login','Логин'],['password',u.id?'Новый пароль (для сброса)':'Пароль']];
   return back('Пользователи','users')+'<h1>'+(!u.id?'Новый пользователь':'Изменить пользователя')+'</h1><form id="user-edit">'+fields.map(([name,label])=>'<div class="field"><label>'+label+'<input name="'+name+'" value="'+esc(u[name]||'')+'" '+(name==='password'?'type="password" minlength="8" autocomplete="new-password"':'')+' '+(name==='password'&&u.id?'':'required')+'></label></div>').join('')+'<label>Роль <select name="role">'+(account.role==='dev'?['staff','chief','dev']:['staff','chief']).map(r=>'<option '+(u.role===r?'selected':'')+'>'+r+'</option>').join('')+'</select></label><button class="btn pri wide">Сохранить</button></form>';
 }
 async function showUsers(){userList=await api('users');go('users')}

@@ -115,15 +115,17 @@ app.post('/api/users',async(req,res)=>{
   res.status(201).json({ok:true});
 });
 app.patch('/api/users/:id',async(req,res)=>{
-  const b=req.body,digest=b.password===undefined?null:await password(b.password);
+  const b=req.body,digest=b.password===undefined?null:await password(b.password), login=b.login===undefined?null:normalize(b.login);
+  if(login!==null&&!/^[a-zA-Z0-9._-]{3,40}$/.test(login)) fail(400,'Логин: 3–40 латинских букв, цифр, точек, дефисов или подчёркиваний');
   const u=db.prepare('SELECT * FROM users WHERE id=?').get(req.params.id);
   if(!u) fail(404,'Пользователь не найден');
   if(session(req)?.role!==req.user.role || (req.user.role!=='dev'&&(u.role!=='staff'||(b.role!==undefined&&b.role!=='staff')))) fail(403,'Недостаточно прав');
-  const role=b.role??u.role, active=b.active??u.active, name=b.full_name??u.full_name,pos=b.position??u.position;
+  const role=b.role??u.role, active=b.active??u.active, name=b.full_name??u.full_name,pos=b.position??u.position,nextLogin=login??u.login;
   if(!roleOK(role)||![0,1,true,false].includes(active)||typeof name!=='string'||!name.trim()||typeof pos!=='string') fail(400,'Проверь поля');
+  if(nextLogin!==u.login&&db.prepare('SELECT 1 FROM users WHERE login=? AND id<>?').get(nextLogin,u.id)) fail(409,'Логин уже занят');
   db.transaction(()=>{
-    db.prepare('UPDATE users SET role=?,active=?,full_name=?,position=?,pass_hash=?,updated=? WHERE id=?').run(role,+active,name,pos,digest||u.pass_hash,Date.now(),u.id);
-    if(digest||!active||role!==u.role) db.prepare('DELETE FROM sessions WHERE user_id=?').run(u.id);
+    db.prepare('UPDATE users SET login=?,role=?,active=?,full_name=?,position=?,pass_hash=?,updated=? WHERE id=?').run(nextLogin,role,+active,name,pos,digest||u.pass_hash,Date.now(),u.id);
+    if(digest||!active||role!==u.role||nextLogin!==u.login) db.prepare('DELETE FROM sessions WHERE user_id=?').run(u.id);
   })();
   res.json({ok:true});
 });
