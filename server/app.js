@@ -141,6 +141,44 @@ app.post('/api/telegram/link',(req,res)=>{
   db.prepare('INSERT OR REPLACE INTO links VALUES(?,?,?)').run(hash(code),req.user.id,Date.now()+600000);
   res.json({url:'https://t.me/'+encodeURIComponent(process.env.BOT_NAME)+'?start='+code});
 });
+// Aircraft allocation metadata is independent of warehouse balances.
+db.exec(`CREATE TABLE IF NOT EXISTS aircraft_allocations (
+ issue_id TEXT PRIMARY KEY, allocation TEXT NOT NULL, updated_by INTEGER NOT NULL,
+ updated_at INTEGER NOT NULL, version INTEGER NOT NULL
+)`);
+function confirmedIssue(id){
+ const row=db.prepare("SELECT data FROM docs WHERE col='log' AND id=?").get(id);
+ const e=JSON.parse(row?.data||'null');
+ if(!e||e.act!=='out'||!e.kit) fail(409,'Выдача не подтверждена');
+ const closed=db.prepare("SELECT 1 FROM docs WHERE col='log' AND json_extract(data,'$.act')='kit' AND json_extract(data,'$.kitId')=? LIMIT 1").get(e.kit);
+ if(!closed) fail(409,'Набор не закрыт');
+ const legacy=/^(?:Взял|Списано)\s+(\d+(?:[.,]\d+)?)\s+(шт|уп|м|кг|л), осталось/.exec(e.note||'');
+ const unit=e.unit||legacy?.[2], issued=e.issued??(legacy?Number(legacy[1].replace(',','.')):0), returned=e.returned??0;
+ const milli=n=>typeof n==='number'&&Number.isSafeInteger(Math.round(n*1000))&&Math.abs(n*1000-Math.round(n*1000))<1e-6&&n>=0&&(!['шт','уп'].includes(unit)||Number.isInteger(n));
+ if(!['шт','уп','м','кг','л'].includes(unit)||!milli(issued)||!milli(returned)||returned>issued) fail(409,'Некорректная история выдачи');
+ return {unit,limit:Math.round(issued*1000)-Math.round(returned*1000),milli};
+}
+app.get('/api/aircraft/allocations',(req,res)=>{
+ const rows=db.prepare('SELECT * FROM aircraft_allocations').all().map(row=>({...row,allocation:JSON.parse(row.allocation)}));
+ res.json(rows);
+});
+const allocateAircraft=db.transaction((id,body,user)=>{
+ if(!['chief','dev'].includes(user.role)) fail(403,'Недостаточно прав');
+ const {unit,limit,milli}=confirmedIssue(id);
+ const old=db.prepare('SELECT version FROM aircraft_allocations WHERE issue_id=?').get(id);
+ if(body.version!==(old?.version||0)) fail(409,'Распределение изменилось, обновите историю');
+ if(!Array.isArray(body.allocation)||body.allocation.length>100) fail(400,'Некорректное распределение');
+ const seen=new Set();let sum=0;
+ const allocation=body.allocation.map(a=>{
+   if(!a||typeof a.board!=='string'||!/^RA-\d{5}$/.test(a.board)||seen.has(a.board)||!milli(a.qty)||a.qty<=0) fail(400,'Проверьте борт и количество');
+   seen.add(a.board);sum+=Math.round(a.qty*1000);return {board:a.board,qty:a.qty};
+ });
+ if(sum>limit) fail(409,'Распределение превышает подтверждённый расход');
+ const version=(old?.version||0)+1;
+ db.prepare('INSERT INTO aircraft_allocations VALUES(?,?,?,?,?) ON CONFLICT(issue_id) DO UPDATE SET allocation=excluded.allocation,updated_by=excluded.updated_by,updated_at=excluded.updated_at,version=excluded.version').run(id,JSON.stringify(allocation),user.id,Date.now(),version);
+ return {issue_id:id,allocation,version,unit};
+});
+app.post('/api/aircraft/allocations/:id',(req,res)=>res.json(allocateAircraft.immediate(req.params.id,req.body,req.user)));
 const html=fs.readFileSync(path.join(root,'index.html'),'utf8').replace('<head>','<head><meta name="jt-server" content="1">').replace('<body>','<body class="auth-only">');
 app.get('/favicon.ico',(req,res)=>res.status(204).end());
 app.get(['/','/index.html'],(req,res)=>res.type('html').send(html));
