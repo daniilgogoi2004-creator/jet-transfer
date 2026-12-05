@@ -12229,7 +12229,7 @@ function updateBell(){
   badge.textContent=n;
 }
 const button=(text,action)=>'<button class="btn wide" data-account="'+action+'">'+text+'</button>';
-function profile(){return back('Склад','home')+'<h1>Профиль</h1><p>'+esc(account.full_name)+' · '+esc(account.position)+'</p>'+(account.telegram_linked?'<p class="note" style="color:var(--ok)">✓ Telegram подключён</p>':button('Подключить Telegram','telegram'))+(manager()?button('Пользователи','users'):'')+button('Войти под другим аккаунтом','switch-account')+button('Выйти','logout')}
+function profile(){return back('Склад','home')+'<h1>Профиль</h1>'+employeeCard(account)+(account.telegram_linked?'<p class="note" style="color:var(--ok)">✓ Telegram подключён</p>':button('Подключить Telegram','telegram'))+(manager()?button('Пользователи','users'):'')+button('Войти под другим аккаунтом','switch-account')+button('Выйти','logout')}
 function notifications(){return back('Профиль','profile')+'<h1>Уведомления</h1>'+button('Отметить прочитанными','read')+button('Низкий остаток','low')+notices.map(n=>'<article class="box"><small>'+esc(fmtT(n.created))+(n.seen?'':' · Новое')+'</small><p style="white-space:pre-line">'+esc(n.text)+'</p></article>').join('')}
 let userList=[],editUser=null;
 function employeeCard(u,controls=''){
@@ -12238,8 +12238,8 @@ function employeeCard(u,controls=''){
 }
 function users(){return back('Профиль','profile')+'<h1>Сотрудники</h1>'+button('Добавить сотрудника','add')+'<div class="employee-grid">'+userList.map(u=>employeeCard(u,u.role==='dev'&&account.role!=='dev'?'':'<div class="employee-actions">'+button('Редактировать профиль','edit-'+u.id)+button(u.active?'Отключить':'Включить','active-'+u.id)+'</div>')).join('')+'</div>'}
 function userForm(){
-  const u=editUser||{},fields=[['full_name','ФИО'],['position','Должность'],['login','Логин'],['password',u.id?'Новый пароль (для сброса)':'Пароль']];
-  return back('Пользователи','users')+'<h1>'+(!u.id?'Новый пользователь':'Изменить пользователя')+'</h1><form id="user-edit">'+fields.map(([name,label])=>'<div class="field"><label>'+label+'<input name="'+name+'" value="'+esc(u[name]||'')+'" '+(name==='password'?'type="password" minlength="8" autocomplete="new-password"':'')+' '+(name==='password'&&u.id?'':'required')+'></label></div>').join('')+'<label>Роль <select name="role">'+(account.role==='dev'?['staff','chief','dev']:['staff','chief']).map(r=>'<option '+(u.role===r?'selected':'')+'>'+r+'</option>').join('')+'</select></label><button class="btn pri wide">Сохранить</button></form>';
+  const u=editUser||{},fields=[['full_name','ФИО'],['position','Должность'],['experience','Стаж'],['department','Подразделение'],['responsibilities','Зоны ответственности'],['login','Логин'],['password',u.id?'Новый пароль (для сброса)':'Пароль']];
+  return back('Пользователи','users')+'<h1>'+(!u.id?'Новый пользователь':'Изменить пользователя')+'</h1><form id="user-edit">'+fields.map(([name,label])=>'<div class="field"><label>'+label+'<input name="'+name+'" value="'+esc(u[name]||'')+'" '+(name==='password'?'type="password" minlength="8" autocomplete="new-password"':'')+' '+(['experience','department','responsibilities'].includes(name)||name==='password'&&u.id?'':'required')+'></label></div>').join('')+'<label>Роль <select name="role">'+(account.role==='dev'?['staff','chief','dev']:['staff','chief']).map(r=>'<option '+(u.role===r?'selected':'')+'>'+r+'</option>').join('')+'</select></label><button class="btn pri wide">Сохранить</button></form>';
 }
 async function showUsers(){userList=await api('users');go('users')}
 document.addEventListener('change',e=>{if(hosted&&kitDraft&&['kit-name','kit-who'].includes(e.target.id))kitSave()});
