@@ -136,7 +136,7 @@ app.post('/api/tasks/:id/status',(req,res)=>{
     if(!((employee&&t.status==='assigned'&&status==='working')||(employee&&t.status==='working'&&status==='review')||(manager&&t.status==='review'&&['done','working'].includes(status))))fail(409,'Недопустимый переход статуса');
     db.prepare('UPDATE staff_tasks SET status=?,updated=? WHERE id=?').run(status,Date.now(),t.id);
     const recipient=status==='review'?t.creator:t.assignee;
-    taskNotice(t,req.user,recipient,status+':'+crypto.randomUUID(),(status==='review'?'Задача на проверке: ':status==='done'?'Задача принята: ':'Задача в работе: ')+t.title);
+    taskNotice(t,req.user,recipient,status+':'+crypto.randomUUID(),(status==='review'?'Задача на проверке: ':status==='done'?'Задача принята: ':t.status==='review'?'Задача возвращена на доработку: ':'Задача в работе: ')+t.title);
   })();
   res.json({ok:true});
 });
@@ -166,7 +166,7 @@ app.patch('/api/users/:id',async(req,res)=>{
   })();
   res.json({ok:true});
 });
-app.use('/api/notifications',admin);
+// Notification queries below are scoped to the authenticated recipient.
 app.get('/api/notifications',(req,res)=>res.json(db.prepare('SELECT n.id,n.created,n.text,r.notification_id IS NOT NULL AS seen FROM notifications n LEFT JOIN notification_reads r ON n.id=r.notification_id AND r.user_id=n.recipient WHERE n.recipient=? ORDER BY n.id DESC').all(req.user.id)));
 app.post('/api/notifications/read',(req,res)=>{
   db.prepare('INSERT OR IGNORE INTO notification_reads SELECT recipient,id FROM notifications WHERE recipient=? AND id<=?').run(req.user.id,Number(req.body.through)||0);
