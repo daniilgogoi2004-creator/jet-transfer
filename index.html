@@ -12883,15 +12883,26 @@ document.addEventListener('click',async e=>{
     const id=btn.dataset.aircraftAllocate,old=aircraftAllocations.get(id);
     const log=await fullHistory(),issue=log.find(x=>x.id===id),info=issueInfo(issue);
     if(!info)throw Error('Выдача не найдена');
-    const raw=prompt('Подтверждённый расход: '+info.remaining+' '+info.unit+'\\nВведите по одному борту и количеству на строку: RA-67568 5\\nRA-67469 3', (old?.allocation||[]).map(a=>a.board+' '+a.qty).join('\\n'));
-    if(raw===null)return;
-    const allocation=raw.trim()?raw.trim().split(/\\n/).map(line=>{
-      const m=/^(RA-\\d{5})\\s+(\\d+(?:[.,]\\d+)?)$/i.exec(line.trim());
-      if(!m)throw Error('Формат: RA-67568 5');
-      return {board:m[1].toUpperCase(),qty:Number(m[2].replace(',','.'))};
-    }):[];
-    await api('aircraft/allocations/'+encodeURIComponent(id),{version:old?.version||0,allocation});
-    await loadAircraftAllocations();aircraftHistory=await fullHistory();render();toast('Распределение сохранено');
+    document.querySelector('#aircraft-allocation-dialog')?.remove();
+    const dialog=document.createElement('dialog');dialog.id='aircraft-allocation-dialog';
+    Object.assign(dialog.style,{width:'min(440px, 92vw)',maxHeight:'85vh',overflow:'auto',background:'var(--bg, #20242a)',color:'inherit',border:'1px solid #666',borderRadius:'12px',padding:'16px'});
+    dialog.innerHTML='<form class="box"><h2>Распределение расхода</h2><p class="note">'+esc(issue.pn||issue.name||'')+' · Подтверждено '+esc(info.remaining)+' '+esc(info.unit)+'</p><div data-allocation-rows></div><p data-allocation-total class="note"></p><button type="button" class="btn wide" data-allocation-add>Добавить борт</button><div class="row2"><button type="button" class="btn" data-allocation-cancel>Отмена</button><button type="submit" class="btn pri">Сохранить</button></div><p role="alert" data-allocation-error class="note"></p></form>';
+    const rows=dialog.querySelector('[data-allocation-rows]'),total=dialog.querySelector('[data-allocation-total]'),form=dialog.querySelector('form');
+    const read=()=>Array.from(rows.children,row=>({board:row.querySelector('[name=board]').value.trim().toUpperCase(),qty:Number(row.querySelector('[name=qty]').value)}));
+    const refresh=()=>{const n=read().reduce((sum,a)=>sum+Math.round(a.qty*1000),0)/1000;total.textContent='Распределено: '+n+' · Остаток: '+Math.round((info.remaining-n)*1000)/1000+' '+info.unit;form.querySelector('[type=submit]').disabled=n>info.remaining};
+    const add=(a={board:'',qty:''})=>{const row=document.createElement('div');row.className='box';row.innerHTML='<div class="field"><label>Борт</label><input name="board" placeholder="RA-67568" required pattern="[Rr][Aa]-[0-9]{5}" value="'+esc(a.board)+'"></div><div class="field"><label>Количество</label><input name="qty" type="number" inputmode="decimal" min="'+(['шт','уп'].includes(info.unit)?1:0.001)+'" step="'+(['шт','уп'].includes(info.unit)?1:0.001)+'" required value="'+esc(a.qty)+'"></div><button type="button" class="btn wide">Удалить строку</button>';row.querySelector('button').onclick=()=>{row.remove();refresh()};rows.append(row);refresh()};
+    dialog.querySelector('[data-allocation-add]').onclick=()=>add();
+    dialog.querySelector('[data-allocation-cancel]').onclick=()=>dialog.close();
+    form.addEventListener('input',refresh);
+    form.addEventListener('submit',async ev=>{
+      ev.preventDefault();const submit=form.querySelector('[type=submit]');submit.disabled=true;
+      try{await api('aircraft/allocations/'+encodeURIComponent(id),{version:old?.version||0,allocation:read()});await loadAircraftAllocations();aircraftHistory=await fullHistory();dialog.close();render();toast('Распределение сохранено')}
+      catch(err){dialog.querySelector('[data-allocation-error]').textContent=err.message;refresh()}
+    });
+    dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+    document.body.append(dialog);
+    (old?.allocation?.length?old.allocation:[{board:'',qty:''}]).forEach(add);
+    dialog.showModal();
   }catch(err){toast(err.message)}finally{btn.disabled=false}
 });
 function home(){
