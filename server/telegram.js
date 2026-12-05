@@ -389,9 +389,27 @@ async function startBot(db,hash){
       db.prepare('INSERT OR IGNORE INTO bot_reminders VALUES(?,?,?)').run(k.id,u.id,day);
     }
   }
+  // Queue one private task digest per recipient per Moscow calendar day.
+  function taskReminders(){
+    const hour=process.env.BOT_TASK_REPORT_HOUR;
+    if(!/^(?:[01]?[0-9]|2[0-3])$/.test(hour||''))return;
+    const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));
+    if(Number(p.hour)<Number(hour))return;
+    const day=p.year+'-'+p.month+'-'+p.day;
+    const insert=db.prepare('INSERT OR IGNORE INTO notifications(created,kind,text,kit_id,user_id_from,recipient,delivery) VALUES(?,?,?,?,?,?,?)');
+    for(const u of db.prepare("SELECT id,role FROM users WHERE active=1 AND tg_chat_id IS NOT NULL").all()){
+      const manager=['chief','dev'].includes(u.role);
+      const sql="SELECT t.*,u.full_name FROM staff_tasks t JOIN users u ON u.id=t.assignee WHERE t.status<>'done'";
+      const rows=manager?db.prepare(sql+" ORDER BY t.due='' ,t.due").all():db.prepare(sql+" AND t.assignee=? ORDER BY t.due='',t.due").all(u.id);
+      if(!rows.length)continue;
+      const body='Задачи на '+day+' · открыто: '+rows.length+'\\n'+rows.map(t=>(t.due&&t.due<day?'Просрочено · ':t.due===day?'Сегодня · ':'')+t.title+(manager?' — '+t.full_name:'')+(t.due?' · до '+t.due:'')+(t.status==='review'?' · на проверке':'')).join('\\n');
+      insert.run(Date.now(),'assignment:task:daily',body,'task-daily:'+day,u.id,u.id,'pending');
+    }
+  }
   poll();
   for(;;){
     try{await daily();await reminders();}catch{ /* retry */ }
+    try{taskReminders();}catch{ /* retry */ }
     try{await syncGroup();await groupEvents();}catch{ /* retry on next cycle */ }
     for(const n of db.prepare("SELECT n.id,n.text,u.tg_chat_id FROM notifications n JOIN users u ON u.id=n.recipient WHERE delivery='pending' AND active=1 AND (role IN ('chief','dev') OR n.kind LIKE 'assignment:%') AND tg_chat_id IS NOT NULL ORDER BY n.id LIMIT 40").all()){
       try{
