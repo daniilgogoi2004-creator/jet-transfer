@@ -12282,7 +12282,7 @@ function updateBell(){
   badge.textContent=n;
 }
 const button=(text,action)=>'<button class="btn wide" data-account="'+action+'">'+text+'</button>';
-function profile(){return back('Склад','home')+'<h1>Профиль</h1><p>'+esc(account.full_name)+' · '+esc(account.position)+'</p>'+(account.telegram_linked?'<p class="note" style="color:var(--ok)">✓ Telegram подключён</p>':button('Подключить Telegram','telegram'))+(manager()?button('Пользователи','users'):'')+button('Войти под другим аккаунтом','switch-account')+button('Выйти','logout')}
+function profile(){return back('Главная','overview')+'<h1>Профиль</h1><p>'+esc(account.full_name)+' · '+esc(account.position)+'</p>'+(account.telegram_linked?'<p class="note" style="color:var(--ok)">✓ Telegram подключён</p>':button('Подключить Telegram','telegram'))+(manager()?button('Пользователи','users'):'')+button('Войти под другим аккаунтом','switch-account')+button('Выйти','logout')}
 function notifications(){return back('Профиль','profile')+'<h1>Уведомления</h1>'+button('Отметить прочитанными','read')+button('Низкий остаток','low')+notices.map(n=>'<article class="box"><small>'+esc(fmtT(n.created))+(n.seen?'':' · Новое')+'</small><p style="white-space:pre-line">'+esc(n.text)+'</p></article>').join('')}
 let userList=[],editUser=null;
 function users(){
@@ -12911,10 +12911,10 @@ async function refreshTasks(){
  finally{taskLoaded=true;taskLoading=false;if(st.view==='tasks')render();}
 }
 function tasks(){
- if(!hosted)return back('Обзор','overview')+'<h1>Задачи по заявкам</h1>'+workRows(activeWork());
+ if(!hosted)return back('Главная','overview')+'<h1>Задачи по заявкам</h1>'+workRows(activeWork());
  if(!taskLoaded&&!taskLoading)refreshTasks();
  const rows=taskRows.filter(t=>taskFilter==='done'?t.members.every(m=>m.status==='done'):taskFilter==='all'||t.members.some(m=>m.user_id===account.id&&m.status!=='done'));
- return back('Обзор','overview')+'<h1>Задачи команды</h1><div class="task-tabs">'+[['mine','Мои'],['all','Все'],['done','Выполненные']].map(([k,v])=>'<button class="btn '+(taskFilter===k?'pri':'')+'" data-task-filter="'+k+'">'+v+'</button>').join('')+'</div><button class="btn wide pri" data-task-new>+ Создать задачу</button><button class="btn wide" data-task-refresh>Обновить</button>'+(taskError?'<p role="alert">'+esc(taskError)+'</p>':'')+'<div class="employee-grid">'+rows.map(t=>{
+ return back('Главная','overview')+'<h1>Задачи команды</h1><div class="task-tabs">'+[['mine','Мои'],['all','Все'],['done','Выполненные']].map(([k,v])=>'<button class="btn '+(taskFilter===k?'pri':'')+'" data-task-filter="'+k+'">'+v+'</button>').join('')+'</div><button class="btn wide pri" data-task-new>+ Создать задачу</button><button class="btn wide" data-task-refresh>Обновить</button>'+(taskError?'<p role="alert">'+esc(taskError)+'</p>':'')+'<div class="employee-grid">'+rows.map(t=>{
  const done=t.members.filter(m=>m.status==='done').length,mine=t.members.find(m=>m.user_id===account.id);
  return '<article class="box task-card"><small>'+esc(({high:'Высокий',normal:'Обычный',low:'Низкий'})[t.priority]||'')+' · '+esc(t.due||'Без срока')+'</small><h3>'+esc(t.title)+'</h3><p style="white-space:pre-wrap">'+esc(t.description)+'</p><small>Автор: '+esc(t.creator_name)+'</small><p>Выполнено '+done+' из '+t.members.length+'</p><progress max="'+t.members.length+'" value="'+done+'"></progress>'+t.members.map(m=>'<p class="task-member"><span>'+esc(m.full_name)+'</span><small>'+taskStatus[m.status]+'</small></p>').join('')+(mine?'<select aria-label="Мой статус" data-task-status="'+esc(t.id)+'">'+Object.entries(taskStatus).map(([k,v])=>'<option value="'+k+'" '+(mine.status===k?'selected':'')+'>'+v+'</option>').join('')+'</select>':'')+'</article>';
  }).join('')+'</div>'+(!rows.length?'<p class="empty">'+(taskLoading?'Загрузка…':'Нет задач')+'</p>':'');
@@ -12941,7 +12941,7 @@ function aircraft(){
       byBoard.get(board).push(row);
     }
   }
-  return back('Обзор','overview')+'<h1>Воздушные суда</h1><p class="sub">Борта из активных заявок</p>'+([...byBoard].map(([board,rows])=>'<section class="crm-panel"><h2>'+esc(board)+'</h2>'+workRows(rows)+'</section>').join('')||'<p class="empty">В названиях активных заявок пока нет бортовых номеров RA.</p>');
+  return back('Главная','overview')+'<h1>Воздушные суда</h1><p class="sub">Борта из активных заявок</p>'+([...byBoard].map(([board,rows])=>'<section class="crm-panel"><h2>'+esc(board)+'</h2>'+workRows(rows)+'</section>').join('')||'<p class="empty">В названиях активных заявок пока нет бортовых номеров RA.</p>');
 }
 function home(){
   const a=Object.values(st.items),counts=new Map(),racks=new Map([[1,new Map()]]),detached=[];
