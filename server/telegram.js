@@ -56,7 +56,9 @@ async function startBot(db,hash){
   async function callback(q){
     const u=db.prepare('SELECT * FROM users WHERE tg_chat_id=? AND active=1').get(String(q.from.id));
     const answer=text=>call('answerCallbackQuery',{callback_query_id:q.id,text,show_alert:true});
-    if(!u||q.message?.chat?.type!=='private'||String(q.message.chat.id)!==String(q.from.id)) return answer('Нет доступа.');
+    const privateChat=q.message?.chat?.type==='private'&&String(q.message.chat.id)===String(q.from.id);
+    const groupChat=!!process.env.BOT_GROUP_ID&&String(q.message?.chat?.id)===process.env.BOT_GROUP_ID&&String(q.data||'').startsWith('take:');
+    if(!u||(!privateChat&&!groupChat)) return answer('Нет доступа.');
     const [action,id,target]=String(q.data||'').split(':');
     try{
       if(action==='choose'){
@@ -91,8 +93,29 @@ async function startBot(db,hash){
       }
     }catch{await delay(4000);}
   }
+  const group=process.env.BOT_GROUP_ID;
+  db.exec('CREATE TABLE IF NOT EXISTS bot_group_cards(chat TEXT,kit TEXT,message INTEGER,body TEXT,PRIMARY KEY(chat,kit))');
+  async function syncGroup(){
+    if(!group||!/^-[0-9]+$/.test(group)) return;
+    for(const k of docs('kits')){
+      const old=db.prepare('SELECT * FROM bot_group_cards WHERE chat=? AND kit=?').get(group,k.id);
+      if(!old&&k.status==='closed') continue;
+      const body=kitText(k);
+      if(old?.body===body) continue;
+      const buttons=!k.assembler&&['new','assembling'].includes(k.status)&&Buffer.byteLength('take:'+k.id)<=64?[[{text:'Взять в работу',callback_data:'take:'+k.id}]]:[];
+      const payload={chat_id:group,text:body,reply_markup:{inline_keyboard:buttons}};
+      if(old){
+        await call('editMessageText',{...payload,message_id:old.message});
+        db.prepare('UPDATE bot_group_cards SET body=? WHERE chat=? AND kit=?').run(body,group,k.id);
+      }else{
+        const m=await call('sendMessage',payload);
+        db.prepare('INSERT INTO bot_group_cards VALUES(?,?,?,?)').run(group,k.id,m.message_id,body);
+      }
+    }
+  }
   poll();
   for(;;){
+    try{await syncGroup();}catch{ /* retry on next cycle */ }
     for(const n of db.prepare("SELECT n.id,n.text,u.tg_chat_id FROM notifications n JOIN users u ON u.id=n.recipient WHERE delivery='pending' AND active=1 AND role IN ('chief','dev') AND tg_chat_id IS NOT NULL ORDER BY n.id LIMIT 40").all()){
       try{
         for(let i=0;i<n.text.length;i+=4000) await call('sendMessage',{chat_id:n.tg_chat_id,text:n.text.slice(i,i+4000)});
