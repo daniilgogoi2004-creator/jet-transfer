@@ -18,7 +18,7 @@ test('Telegram initData is exchanged before the existing account session is load
  const telegram=fn.indexOf("api('telegram/login',{initData:tg.initData})");
  const me=fn.indexOf("api('me')");
  assert.ok(telegram>=0&&me>telegram,'Telegram session exchange runs before /api/me');
- assert.match(fn,/if\(tg\?\.initData\)/);
+ assert.match(fn,/if\(tg\?\.initData&&!passwordLogin\)/);
 });
 test('bot exposes the confirmed HTTPS warehouse URL as Mini App launch button',()=>{
  assert.match(telegram,/web_app:\{url:process\.env\.WEBAPP_URL\|\|'https:\/\/212-193-50-33\.sslip\.io\/'\}/);
