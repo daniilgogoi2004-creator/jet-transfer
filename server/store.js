@@ -58,8 +58,8 @@ const ranks=['new','assembling','in_work','returning','closed'];
 function writeKit(id,data,user,old,quiet=false){
   if(!Array.isArray(data.lines)||!ranks.includes(data.status)) fail(400,'Некорректная заявка');
   if(old && ranks.indexOf(data.status)<ranks.indexOf(old.status)) fail(409,'Статус заявки уже изменился');
-  const k={...data,id,name:String(data.name||'Без названия'),created_by:old?.created_by||actor(user),t_created:old?.t_created||now(),t_updated:now(),total:data.lines.length,done:data.lines.filter(l=>l.done).length,assembler:old?.assembler||null};
-  if(k.status==='assembling'&&!k.assembler) k.assembler=actor(user);
+  const k={...data,id,name:String(data.name||'Без названия'),created_by:old?.created_by||actor(user),t_created:old?.t_created||now(),t_updated:now(),total:data.lines.length,done:data.lines.filter(l=>l.done).length,assembler:old?.assembler||null,assignment_history:old?.assignment_history||[]};
+  if(k.status==='assembling'&&!k.assembler&&old?.status!=='assembling') k.assembler=actor(user);
   save('kits',id,k);
   if(quiet) return;
   if(!old) notify('new',k,user,'Новая заявка: '+k.name+' — '+user.full_name);
