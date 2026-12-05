@@ -1,0 +1,20 @@
+name: Telegram server tests
+on:
+  push:
+    branches: [telegram-workflow]
+  pull_request:
+    branches: [main]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm ci
+      - run: node --check app.js && node --check store.js && node --check telegram.js
+      - run: node --test assignment.test.js

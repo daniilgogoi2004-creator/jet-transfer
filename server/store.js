@@ -58,8 +58,8 @@ const ranks=['new','assembling','in_work','returning','closed'];
 function writeKit(id,data,user,old,quiet=false){
   if(!Array.isArray(data.lines)||!ranks.includes(data.status)) fail(400,'Некорректная заявка');
   if(old && ranks.indexOf(data.status)<ranks.indexOf(old.status)) fail(409,'Статус заявки уже изменился');
-  const k={...data,id,name:String(data.name||'Без названия'),created_by:old?.created_by||actor(user),t_created:old?.t_created||now(),t_updated:now(),total:data.lines.length,done:data.lines.filter(l=>l.done).length,assembler:old?.assembler||null};
-  if(k.status==='assembling'&&!k.assembler) k.assembler=actor(user);
+  const k={...data,id,name:String(data.name||'Без названия'),created_by:old?.created_by||actor(user),t_created:old?.t_created||now(),t_updated:now(),total:data.lines.length,done:data.lines.filter(l=>l.done).length,assembler:old?.assembler||null,assignment_history:old?.assignment_history||[],participants:old?.participants||[]};
+  if(k.status==='assembling'&&!k.assembler&&old?.status!=='assembling') k.assembler=actor(user);
   save('kits',id,k);
   if(quiet) return;
   if(!old) notify('new',k,user,'Новая заявка: '+k.name+' — '+user.full_name);
@@ -75,6 +75,48 @@ function writeKit(id,data,user,old,quiet=false){
   }
   if(k.status==='closed') notify('closed',k,user,'Набор закрыт: '+k.name+'. '+(k.summary||'Израсходовано: 0'));
 }
+// Assignment changes are serialized with warehouse writes.
+const assignKit=db.transaction((id,action,user,targetLogin)=>{
+  const fresh=db.prepare('SELECT * FROM users WHERE id=? AND active=1').get(user.id);
+  if(!fresh) fail(403,'Профиль недоступен');
+  const k=value('kits',id);
+  if(!k) fail(404,'Заявка не найдена');
+  if(!['new','assembling'].includes(k.status)) fail(409,'Сборка уже завершена');
+  const manager=['chief','dev'].includes(fresh.role);
+  const owner=k.assembler?.login;
+  if(action==='join'||action==='leave'){
+    if(action==='join'&&!owner) fail(409,'Сначала назначьте ответственного');
+    const participants=(k.participants||[]).filter(p=>p.login!==fresh.login);
+    const was=(k.participants||[]).some(p=>p.login===fresh.login);
+    if(action==='join'&&owner===fresh.login) return k;
+    if(was===(action==='join')) return k;
+    if(action==='join') participants.push(actor(fresh));
+    const updated={...k,participants,t_updated:now(),assignment_history:[...(k.assignment_history||[]),{t:now(),by:actor(fresh),from:k.assembler||null,to:k.assembler||null,action}]};
+    save('kits',id,updated);
+    return updated;
+  }
+  let next;
+  if(action==='take'){
+    if(owner&&owner!==fresh.login) fail(409,'Уже назначен исполнитель');
+    next=actor(fresh);
+  }else if(action==='release'){
+    if(!manager&&owner!==fresh.login) fail(403,'Недостаточно прав');
+    next=null;
+  }else if(action==='assign'){
+    if(!manager&&owner!==fresh.login) fail(403,'Недостаточно прав');
+    const target=db.prepare('SELECT * FROM users WHERE login=? AND active=1').get(targetLogin);
+    if(!target) fail(404,'Сотрудник не найден');
+    next=actor(target);
+  }else fail(400,'Неизвестное действие');
+  if((next?.login||null)===(owner||null)) return k;
+  const updated={...k,assembler:next,t_updated:now(),assignment_history:[...(k.assignment_history||[]),{t:now(),by:actor(fresh),from:k.assembler||null,to:next,action}]};
+  save('kits',id,updated);
+  if(next&&next.login!==owner){
+    const dest=db.prepare('SELECT id,tg_chat_id FROM users WHERE login=? AND active=1').get(next.login);
+    if(dest) db.prepare('INSERT INTO notifications(created,kind,text,kit_id,user_id_from,recipient,delivery) VALUES(?,?,?,?,?,?,?)').run(Date.now(),'assignment:'+crypto.randomUUID(),'Вам назначена заявка: '+k.name,id,fresh.id,dest.id,dest.tg_chat_id?'pending':null);
+  }
+  return updated;
+});
 const cols=new Set(['items','bins','log','kits','purchaseRules','meta']);
 function check({col,id}){
   if(!cols.has(col)||typeof id!=='string'||!id||id.length>1000||id.includes('/')||id in Object.prototype) fail(400,'Некорректный адрес документа');
@@ -114,4 +156,4 @@ const setPhoto=db.transaction((id,jpeg,expected)=>{
   db.prepare('INSERT OR REPLACE INTO package_photos VALUES(?,?)').run(id,jpeg);
   save('items',id,{...item,photoVersion:current()+1});
 });
-module.exports={db,current,transact,fail,actor,setPhoto};
+module.exports={db,current,transact,fail,actor,setPhoto,assignKit};
