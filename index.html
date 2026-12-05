@@ -12166,8 +12166,12 @@ function loginScreen(message=''){
 }
 async function connectAccount(){
   const tg=window.Telegram?.WebApp;
+  // Tell Telegram that the Mini App has finished its initial loading even when
+  // initData is temporarily unavailable in an iOS WebView. Otherwise Telegram
+  // can keep showing its loading overlay and hide the page indefinitely.
+  if(tg){try{tg.ready();tg.expand()}catch(e){}}
   if(tg?.initData){
-    try{tg.ready();tg.expand();await api('telegram/login',{initData:tg.initData});sessionStorage.removeItem('jt-account')}
+    try{await api('telegram/login',{initData:tg.initData});sessionStorage.removeItem('jt-account')}
     catch(e){if(e.status===403){loginScreen('Сначала привяжи Telegram в профиле Jet Transfer.');return false}loginScreen(e.message||'Не удалось войти через Telegram.');return false}
   }
   try{account=await api('me');sessionStorage.setItem('jt-account',JSON.stringify(account))}
