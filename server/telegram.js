@@ -138,7 +138,7 @@ async function startBot(db,hash){
       if(d.step===5&&t==='Подтвердить создание'){
         const digest=await require('bcrypt').hash(require('node:crypto').randomBytes(32).toString('base64url'),12);
         try{
-          db.transaction(()=>{const fresh=db.prepare('SELECT role FROM users WHERE id=? AND active=1').get(u.id);if(!fresh||!['chief','dev'].includes(fresh.role))throw Error('denied');db.prepare("INSERT INTO users(login,full_name,position,role,pass_hash,created,updated) VALUES(?,?,?,'staff',?,?,?)").run(d.login,[d.surname,d.name,d.patronymic==='—'?'':d.patronymic].filter(Boolean).join(' '),d.position,digest,Date.now(),Date.now());audit(u,d.login,'create');clear();})();
+          db.transaction(()=>{const fresh=db.prepare('SELECT role FROM users WHERE id=? AND active=1').get(u.id);if(!fresh||!['chief','dev'].includes(fresh.role))throw Error('denied');const pending=db.prepare('SELECT data FROM staff_wizard WHERE user_id=? AND expires>?').get(u.id,Date.now());if(!pending||pending.data!==wizard.data)throw Error('stale confirmation');db.prepare("INSERT INTO users(login,full_name,position,role,pass_hash,created,updated) VALUES(?,?,?,'staff',?,?,?)").run(d.login,[d.surname,d.name,d.patronymic==='—'?'':d.patronymic].filter(Boolean).join(' '),d.position,digest,Date.now(),Date.now());audit(u,d.login,'create');clear();})();
           await send('Сотрудник создан. Установите пароль через сайт.');return staffMenu();
         }catch(e){return ask('Не удалось создать сотрудника. Нажмите Отмена и проверьте логин и права.');}
       }
