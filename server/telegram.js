@@ -1,4 +1,5 @@
 'use strict';
+const {assignKit}=require('./store');
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function startBot(db,hash){
   if(!process.env.BOT_TOKEN) return;
@@ -25,9 +26,16 @@ async function startBot(db,hash){
       if(u.role==='staff') return send('Недостаточно прав.');
       return send(db.prepare('SELECT full_name,position,role FROM users WHERE active=1 ORDER BY full_name').all().map(x=>x.full_name+' — '+x.position+' ('+x.role+')').join('\n')||'Нет сотрудников.');
     }
+    const cmd=t.match(/^\/(take|release|assign)\s+(\S+)(?:\s+(\S+))?$/);
+    if(cmd){
+      try{
+        const k=assignKit.immediate(cmd[2],cmd[1],u,cmd[3]);
+        return send('Заявка: '+k.name+'\nОтветственный: '+(k.assembler?.full_name||'Не назначен'));
+      }catch(e){return send(e.status?e.message:'Не удалось изменить заявку.');}
+    }
     if(t==='Заявки'||t==='/kits'){
       const rows=docs('kits').filter(k=>k.status!=='closed').slice(0,30);
-      return send(rows.map(k=>k.name+'\n'+({new:'Новая',assembling:'Сборка',in_work:'В работе',returning:'Возврат'}[k.status]||k.status)+' · '+(k.done??0)+'/'+(k.total??k.lines?.length??0)+'\nОтветственный: '+(k.assembler?.full_name||'Не назначен')).join('\n\n')||'Нет открытых заявок.');
+      return send(rows.map(k=>k.name+'\n'+({new:'Новая',assembling:'Сборка',in_work:'В работе',returning:'Возврат'}[k.status]||k.status)+' · '+(k.done??0)+'/'+(k.total??k.lines?.length??0)+'\nОтветственный: '+(k.assembler?.full_name||'Не назначен')+(['new','assembling'].includes(k.status)?'\nID: '+k.id+'\n'+(!k.assembler?'/take '+k.id:k.assembler.login===u.login?'/release '+k.id:'')+(u.role!=='staff'||k.assembler?.login===u.login?'\n/assign '+k.id+' ЛОГИН':''):'')).join('\n\n')||'Нет открытых заявок.');
     }
     if(t.startsWith('/')) return send('Неизвестная команда. Используйте меню.');
     const q=norm(t);if(q.length<2||t.length>150) return send('Введите минимум два символа.');
