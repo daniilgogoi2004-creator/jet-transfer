@@ -21,7 +21,7 @@ async function startBot(db,hash){
   const norm=s=>String(s??'').toUpperCase().replace(/[\s\-–—_./]/g,'');
   const docs=col=>db.prepare('SELECT data FROM docs WHERE col=? AND data IS NOT NULL').all(col).map(r=>JSON.parse(r.data));
   const location=x=>{const b=docs('bins').find(b=>b.key===x.loc||b.id===x.loc||b.code===x.loc);return b?'Стеллаж '+b.rack+' · Полка '+b.shelf+' · '+(b.code||b.key):String(x.loc||'Не указано');};
-  const menu=u=>({keyboard:[[{text:'Открыть склад',web_app:{url:process.env.WEBAPP_URL||'https://212-193-50-33.sslip.io/'}}],['Заявки','Поиск деталей'],['Профиль',...(u.role==='staff'?[]:['Сотрудники','Отчёт','Создать заявку'])]],resize_keyboard:true});
+  const menu=()=>({keyboard:[[{text:'Открыть склад',web_app:{url:process.env.WEBAPP_URL||'https://212-193-50-33.sslip.io/'}}]],resize_keyboard:true});
   call('setChatMenuButton',{menu_button:{type:'web_app',text:'Открыть склад',web_app:{url:process.env.WEBAPP_URL||'https://212-193-50-33.sslip.io/'}}}).catch(e=>console.warn('Telegram Mini App menu button setup failed:',e.message));
   async function reply(m){
     if(m?.chat?.type!=='private'||(!m.text&&!m.photo)) return;
