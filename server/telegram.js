@@ -48,6 +48,20 @@ async function startBot(db,hash){
     if(t==='/report'||t==='Отчёт') return u.role==='staff'?send('Недостаточно прав.'):send(report());
     if(t==='Профиль') return send(u.full_name+'\n'+u.position+'\nРоль: '+u.role.toUpperCase());
     if(t==='Поиск деталей') return send('Отправьте P/N, код пакета или название детали.');
+    const create=t.match(/^\/newstaff\s+([a-zA-Z0-9._-]{3,40})\s+([^|]+)\|([^|]+)$/);
+    if(create){
+      if(!['chief','dev'].includes(u.role)) return send('Недостаточно прав.');
+      const login=create[1].toLowerCase(),name=create[2].trim(),position=create[3].trim();
+      if(!name||!position||name.length>120||position.length>120) return send('Проверьте поля.');
+      const bcrypt=require('bcrypt'),crypto=require('node:crypto');
+      const digest=await bcrypt.hash(crypto.randomBytes(32).toString('base64url'),12);
+      const fresh=db.prepare('SELECT role FROM users WHERE id=? AND active=1').get(u.id);
+      if(!fresh||!['chief','dev'].includes(fresh.role)) return send('Права изменились.');
+      try{
+        db.prepare("INSERT INTO users(login,full_name,position,role,pass_hash,created,updated) VALUES(?,?,?,'staff',?,?,?)").run(login,name,position,digest,Date.now(),Date.now());
+        return send('Профиль '+login+' создан. Установите пароль сотруднику через защищённый интерфейс сайта.');
+      }catch(e){return send(e.code==='SQLITE_CONSTRAINT_UNIQUE'?'Логин занят.':'Ошибка создания.');}
+    }
     const staffCmd=t.match(/^\/(disable|enable)\s+(\S+)$/);
     if(staffCmd){
       if(!['chief','dev'].includes(u.role)) return send('Недостаточно прав.');
@@ -56,6 +70,7 @@ async function startBot(db,hash){
     }
     if(t==='Сотрудники'){
       if(u.role==='staff') return send('Недостаточно прав.');
+      await send('Создать профиль: /newstaff логин Имя Фамилия | Должность');
       return send(db.prepare('SELECT login,full_name,position,role,active FROM users ORDER BY full_name').all().map(x=>x.full_name+' — '+x.position+' ('+x.role+') · '+(x.active?'Активен':'Отключён')+(x.role==='staff'?'\n/'+(x.active?'disable':'enable')+' '+x.login:'')).join('\n')||'Нет сотрудников.');
     }
     const cmd=t.match(/^\/(take|release|assign)\s+(\S+)(?:\s+(\S+))?$/);
