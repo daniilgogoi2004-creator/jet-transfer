@@ -58,7 +58,7 @@ const ranks=['new','assembling','in_work','returning','closed'];
 function writeKit(id,data,user,old,quiet=false){
   if(!Array.isArray(data.lines)||!ranks.includes(data.status)) fail(400,'Некорректная заявка');
   if(old && ranks.indexOf(data.status)<ranks.indexOf(old.status)) fail(409,'Статус заявки уже изменился');
-  const k={...data,id,name:String(data.name||'Без названия'),created_by:old?.created_by||actor(user),t_created:old?.t_created||now(),t_updated:now(),total:data.lines.length,done:data.lines.filter(l=>l.done).length,assembler:old?.assembler||null,assignment_history:old?.assignment_history||[]};
+  const k={...data,id,name:String(data.name||'Без названия'),created_by:old?.created_by||actor(user),t_created:old?.t_created||now(),t_updated:now(),total:data.lines.length,done:data.lines.filter(l=>l.done).length,assembler:old?.assembler||null,assignment_history:old?.assignment_history||[],participants:old?.participants||[]};
   if(k.status==='assembling'&&!k.assembler&&old?.status!=='assembling') k.assembler=actor(user);
   save('kits',id,k);
   if(quiet) return;
@@ -84,6 +84,14 @@ const assignKit=db.transaction((id,action,user,targetLogin)=>{
   if(!['new','assembling'].includes(k.status)) fail(409,'Сборка уже завершена');
   const manager=['chief','dev'].includes(fresh.role);
   const owner=k.assembler?.login;
+  if(action==='join'||action==='leave'){
+    if(action==='join'&&!owner) fail(409,'Сначала назначьте ответственного');
+    const participants=(k.participants||[]).filter(p=>p.login!==fresh.login);
+    if(action==='join') participants.push(actor(fresh));
+    const updated={...k,participants,t_updated:now()};
+    save('kits',id,updated);
+    return updated;
+  }
   let next;
   if(action==='take'){
     if(owner&&owner!==fresh.login) fail(409,'Уже назначен исполнитель');
