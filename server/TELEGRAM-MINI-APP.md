@@ -29,4 +29,4 @@ The server validates Telegram `initData` using the bot token, rejects duplicate 
 
 ## Current status
 
-Backend signature verification, session endpoint, test cases, and conditional bot launch button are in this draft branch. The frontend bridge and production URL/domain configuration are not complete; do not set `WEBAPP_URL` yet.
+Backend signature verification, session endpoint, frontend bridge, conditional bot launch button, and automated tests are implemented in this draft branch. GitHub Actions passed the server syntax checks and the assignment, authentication, and Mini App/PWA tests. Production URL/domain configuration and real-device Telegram tests remain incomplete; do not set `WEBAPP_URL` until the public HTTPS address is confirmed.
