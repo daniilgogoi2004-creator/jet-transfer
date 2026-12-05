@@ -68,7 +68,17 @@ async function startBot(db,hash){
       if(d.step===2&&t==='Продолжить'){d.step=3;kp(d);return ka('Выберите общую заявку или введите логин исполнителя.',[['Общая заявка'],['Отмена']]);}
       if(d.step===3){const target=t==='Общая заявка'?null:db.prepare('SELECT login FROM users WHERE login=? AND active=1').get(t)?.login;if(t!=='Общая заявка'&&!target)return ka('Логин не найден.');d.target=target;d.step=4;kp(d);return ka('Название: '+d.name+'\nПозиций: '+d.rows.length+'\nИсполнитель: '+(target||'Общая заявка')+'\nПодтвердите создание.',[['Создать','Отмена']]);}
       if(d.step===4&&t==='Создать'){
-        return ka('Предпросмотр готов. Сохранение пока недоступно: требуется проверка совместимости формата заявки с сайтом.');
+        try{
+          const id=require('node:crypto').randomUUID();
+          db.transaction(()=>{
+            const fresh=db.prepare('SELECT * FROM users WHERE id=? AND active=1').get(u.id);
+            if(!fresh||!['chief','dev'].includes(fresh.role))throw Error('Недостаточно прав.');
+            transact({writes:[{col:'kits',id,data:{kit:id,name:d.name,who:fresh.full_name,status:'new',rows:d.rows.map(r=>({pn:r.pn,name:'',n:r.qty,unit:'шт'})),lines:[],version:0}}]},fresh);
+            if(d.target)assignKit(id,'assign',fresh,d.target);
+            kc();
+          }).immediate();
+          return send('Заявка создана: '+d.name);
+        }catch(e){return ka(e.status?e.message:'Не удалось сохранить заявку. Повторите или отмените.');}
       }
       return ka('Выберите предложенное действие.');
     }
