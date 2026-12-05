@@ -13896,8 +13896,8 @@ body:has(#jt-pick) #app{padding-bottom:84px}
 .crm-progress::-webkit-progress-bar{background:#35404a}.crm-progress::-webkit-progress-value{background:var(--acc)}.crm-progress::-moz-progress-bar{background:var(--acc)}
 .bnav .crm-nav{display:none}.bnav [hidden]{display:none!important}
 @media(max-width:979px){
-.bnav .crm-overview{display:flex}.bnav [data-nav=home]{display:none}
-.crm-mobile-links{display:block;margin-bottom:16px}.crm-mobile-links summary{padding:10px 0;cursor:pointer}.crm-mobile-links .btn{margin:4px}
+.bnav .crm-overview,.bnav [data-nav=home],.bnav .crm-aircraft,.bnav .crm-tasks,.bnav .jt-more{display:flex!important}
+.crm-mobile-links{display:none;margin-bottom:16px}.crm-mobile-links summary{padding:10px 0;cursor:pointer}.crm-mobile-links .btn{margin:4px}
 .home-layout{padding:12px}.crm-heading h1{font-size:30px}
 }
 @media(min-width:980px){
@@ -13928,6 +13928,16 @@ body:not(.auth-only) .top .client{position:fixed;left:16px;top:17px;width:177px;
 .crm-heading~.home-layout .home-rack .plank{height:8px}
 .home-layout{grid-template-columns:minmax(235px,.8fr) minmax(290px,1.3fr);gap:20px}
 }
+}
+@media screen and (min-width:980px){
+.bnav [data-nav=home],.bnav .crm-kits,.bnav .crm-aircraft,.bnav .crm-tasks,.bnav .crm-overview{display:flex!important}
+.bnav [data-nav=list],.bnav [data-nav=log],.bnav [data-nav=labels],.bnav [data-open-scanner]{display:none!important}
+.bnav .crm-users:not([hidden]){display:flex!important}
+}
+@media screen and (max-width:979px){
+.bnav .wrap{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+.bnav .wrap>button{min-width:0;font-size:10px}
+.bnav .crm-kits,.bnav .crm-users{display:none!important}
 }
 </style></body>
 </html>
