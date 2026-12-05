@@ -64,6 +64,11 @@ async function startBot(db,hash){
         return send('Профиль '+login+' создан. Установите пароль сотруднику через защищённый интерфейс сайта.');
       }catch(e){return send(e.code==='SQLITE_CONSTRAINT_UNIQUE'?'Логин занят.':'Ошибка создания.');}
     }
+    if(t==='/staffaudit'){
+      if(!['chief','dev'].includes(u.role)) return send('Недостаточно прав.');
+      const rows=db.prepare('SELECT a.*,u.full_name FROM staff_audit a LEFT JOIN users u ON u.id=a.actor_id ORDER BY a.id DESC LIMIT 30').all();
+      return send(rows.map(x=>new Date(x.created).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' · '+(x.full_name||'—')+' · '+({create:'Создал',enable:'Восстановил доступ',disable:'Отключил доступ'}[x.action]||x.action)+' · '+x.target_login).join('\n')||'Журнал пуст.');
+    }
     const staffCmd=t.match(/^\/(disable|enable)\s+(\S+)$/);
     if(staffCmd){
       if(!['chief','dev'].includes(u.role)) return send('Недостаточно прав.');
@@ -72,7 +77,7 @@ async function startBot(db,hash){
     }
     if(t==='Сотрудники'){
       if(u.role==='staff') return send('Недостаточно прав.');
-      await send('Создать профиль: /newstaff логин Имя Фамилия | Должность');
+      await send('Создать профиль: /newstaff логин Имя Фамилия | Должность\nЖурнал: /staffaudit');
       return send(db.prepare('SELECT login,full_name,position,role,active FROM users ORDER BY full_name').all().map(x=>x.full_name+' — '+x.position+' ('+x.role+') · '+(x.active?'Активен':'Отключён')+(x.role==='staff'?'\n/'+(x.active?'disable':'enable')+' '+x.login:'')).join('\n')||'Нет сотрудников.');
     }
     const cmd=t.match(/^\/(take|release|assign)\s+(\S+)(?:\s+(\S+))?$/);
