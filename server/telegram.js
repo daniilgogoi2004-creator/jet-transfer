@@ -333,6 +333,7 @@ async function startBot(db,hash){
       const body=kitText(k)+(k.participants?.length?'\nУчастники: '+k.participants.map(p=>p.full_name).join(', '):'');
       if(old?.body===body) continue;
       const buttons=!k.assembler&&['new','assembling'].includes(k.status)&&Buffer.byteLength('take:'+k.id)<=64?[[{text:'Взять в работу',callback_data:'take:'+k.id}]]:k.assembler&&['new','assembling'].includes(k.status)&&Buffer.byteLength('join:'+k.id)<=64?[[{text:'Присоединиться',callback_data:'join:'+k.id},{text:'Выйти',callback_data:'leave:'+k.id}]]:[];
+      buttons.push([{text:'Открыть Jet Transfer',url:process.env.WEBAPP_URL||'https://212-193-50-33.sslip.io/'}]);
       const payload={chat_id:group,text:body,reply_markup:{inline_keyboard:buttons}};
       if(old){
         try{await call('editMessageText',{...payload,message_id:old.message});}catch(e){if(!/message is not modified/i.test(e.message)) throw e;}
