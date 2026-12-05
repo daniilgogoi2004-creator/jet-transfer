@@ -6,7 +6,7 @@ This feature is intentionally staged and must not be enabled on production until
 
 - `BOT_TOKEN`: existing Telegram bot token (never commit it).
 - `BOT_NAME`: existing bot username, without `@`.
-- `WEBAPP_URL`: full public HTTPS URL of the deployed warehouse page (no localhost, IP-only HTTP, or credentials).
+- `WEBAPP_URL`: `https://212-193-50-33.sslip.io/` (may be overridden in the service environment; never put credentials or tokens in the URL).
 - `BOT_GROUP_ID`: optional existing Telegram group chat ID. The bot already has group-card/event delivery code; keep the bot in the group and grant it permission to send messages and edit its own cards.
 
 ## Account linking
@@ -19,8 +19,9 @@ The server validates Telegram `initData` using the bot token, rejects duplicate 
 
 ## Release checklist
 
-1. Confirm the production HTTPS hostname and configure Telegram BotFather's Web App domain.
-2. Configure `WEBAPP_URL` in the service environment; do not put tokens in source control.
+1. The owner supplied `https://212-193-50-33.sslip.io/` as the warehouse URL. Automated external reachability/TLS verification was unavailable during this change, so confirm it opens with a valid certificate in a browser.
+2. Configure `WEBAPP_URL=https://212-193-50-33.sslip.io/` in the service environment if you want an explicit override; the bot menu now has this URL as a safe code default. Do not put tokens in source control.
+3. Configure the bot's Web App entry point in Telegram using the official bot configuration flow.
 3. Add the official Telegram Web Apps client bridge to the self-contained frontend bundle and call `POST /api/telegram/login` with `initData` before normal app startup.
 4. Verify on iOS, Android, desktop Telegram, and ordinary browser/PWA.
 5. Verify linked and unlinked accounts, inactive accounts, expired/tampered initData, and role permissions.
