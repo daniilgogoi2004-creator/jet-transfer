@@ -30,3 +30,18 @@ test('rejects duplicate keys, malformed hash, oversized payload and missing toke
  assert.equal(verifyInitData('x'.repeat(17000),token),null);
  assert.equal(verifyInitData(signed(),''),null);
 });
+test('rejects missing auth_date and malformed or unsafe Telegram user ids',()=>{
+ const make=(user,authDate=true)=>{
+  const p=new URLSearchParams();
+  if(authDate)p.set('auth_date',String(Math.floor(Date.now()/1000)));
+  if(user!==undefined)p.set('user',JSON.stringify(user));
+  const data=Array.from(p.entries()).sort(([a],[b])=>a<b?-1:a>b?1:0).map(([k,v])=>k+'='+v).join('\\n');
+  const secret=crypto.createHmac('sha256','WebAppData').update(token).digest();
+  p.set('hash',crypto.createHmac('sha256',secret).update(data).digest('hex'));
+  return p.toString();
+ };
+ assert.equal(verifyInitData(make({id:42},false),token),null);
+ assert.equal(verifyInitData(make({id:0}),token),null);
+ assert.equal(verifyInitData(make({id:'42'}),token),null);
+ assert.equal(verifyInitData(make(undefined),token),null);
+});
