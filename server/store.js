@@ -55,12 +55,13 @@ function save(col,id,data){
   db.prepare('INSERT OR REPLACE INTO docs VALUES(?,?,?,?)').run(col,id,data===null?null:JSON.stringify(data),rev);
 }
 const ranks=['new','assembling','in_work','returning','closed'];
-function writeKit(id,data,user,old){
+function writeKit(id,data,user,old,quiet=false){
   if(!Array.isArray(data.lines)||!ranks.includes(data.status)) fail(400,'Некорректная заявка');
   if(old && ranks.indexOf(data.status)<ranks.indexOf(old.status)) fail(409,'Статус заявки уже изменился');
   const k={...data,id,name:String(data.name||'Без названия'),created_by:old?.created_by||actor(user),t_created:old?.t_created||now(),t_updated:now(),total:data.lines.length,done:data.lines.filter(l=>l.done).length,assembler:old?.assembler||null};
   if(k.status==='assembling'&&!k.assembler) k.assembler=actor(user);
   save('kits',id,k);
+  if(quiet) return;
   if(!old) notify('new',k,user,'Новая заявка: '+k.name+' — '+user.full_name);
   if(k.rows && !old?.rows){
     const summary=shortage(k.rows);
@@ -87,7 +88,7 @@ const transact=db.transaction(({reads=[],writes=[],adds=[],restore=false},user)=
     check({col,id});
     if(data!==null && (!data || typeof data!=='object'||Array.isArray(data))) fail(400,'Некорректный документ');
     const old=value(col,id);
-    if(col==='kits' && data){writeKit(id,data,user,old);continue;}
+    if(col==='kits' && data){writeKit(id,data,user,old,restore);continue;}
     if(col==='log' && data){
       data.by=old?.by||actor(user);data.t ||= now();
       if(!old && !restore){

@@ -12711,7 +12711,7 @@ async function applyRack(r,P,Ns,place){
     for(let p=1;p<=P;p++)for(let n=1;n<=Ns[p-1];n++){if(Object.values(layout).some(b=>b.rack===r&&b.shelf===p&&slotOf(b)===n))continue;const old=Object.values(layout).find(b=>!b.rack&&b.code===qrAddr(r,p,n));if(old){layout[old.key]={...old,rack:r,shelf:p,slot:n};added++;continue}const k='X'+fresh();layout[k]={key:k,code:newCode(layout,r,p,n,k),rack:r,shelf:p,slot:n};qbox.add(k);added++}
     localStorage.setItem('jt-bins',JSON.stringify(layout));bins=layout;
   });
-  rackMeta[r]={...(rackMeta[r]||{}),place:place.trim(),p:P};localStorage.setItem('jt-racks',JSON.stringify(rackMeta));
+  rackMeta[r]={...(rackMeta[r]||{}),place:place.trim(),p:P};localStorage.setItem('jt-racks',JSON.stringify(rackMeta));if(st.db)st.db.doc('meta/racks').set({racks:rackMeta}).catch(()=>{});
   if(added)await saveQ();st.sheets=[];
   return {added,removed,kept};
 }
@@ -13477,7 +13477,7 @@ async function exportBackup(){
   }else{
     ({stock,layout,queue}=await navigator.locks.request(LS,()=>navigator.locks.request('jt-bins',()=>({stock:readStock(),layout:{...initialBins(),...JSON.parse(localStorage.getItem('jt-bins')||'{}')},queue:JSON.parse(localStorage.getItem('jt-qbox')||'[]')}))));
   }
-  const json=JSON.stringify({format:'jet-transfer-stock-1',created:now(),stock,bins:layout,queue,purchaseRules:rules});
+  const json=JSON.stringify({format:'jet-transfer-stock-1',created:now(),stock,bins:layout,queue,purchaseRules:rules,extra:backupExtra()});
   const ok=await saveFile('Jet-Transfer-backup.json',new Blob([json],{type:'application/json'}));if(ok)toast('Копия сохранена');return ok
 }
 async function wipeStock(){
@@ -13486,6 +13486,12 @@ async function wipeStock(){
   if(!await exportBackup())throw Error('Копия не сохранена — склад не очищен');
   await navigator.locks.request(LS,()=>{const old=readStock();localStorage.setItem(LS,JSON.stringify({items:{},log:[],sequence:old.sequence}));localStorage.setItem('jt-qbox','[]')});
   st.items={};st.log=[];qbox=new Set();go('home');toast('Склад очищен')
+}
+function backupExtra(){
+  const j=k=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch(e){return null}},reports={};
+  for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.startsWith('jt-kit-rep-')){const v=j(k);if(v)reports[k.slice(11)]=v}}
+  if(hosted)for(const [id,k] of Object.entries(serverKits||{}))reports[id]=k;
+  return {kitDraft:kitDraft||null,kitReports:reports,need:j(NK),racks:rackMeta||{}}
 }
 function validateBackup(v){
   const plain=x=>x&&typeof x==='object'&&!Array.isArray(x);
@@ -13512,6 +13518,12 @@ async function restoreBackup(file){
     for(const [key,v] of Object.entries(data.purchaseRules||{}))put('purchaseRules',encodeURIComponent(key),v);
     data.stock.log.forEach((v,i)=>put('log',v.id||'legacy-'+(data.stock.log.length-i)+'-'+v.t,v));
     put('meta','packageSequence',{last:data.stock.sequence});put('meta','queue',{boxes:data.queue});put('meta','binLayout',{entries:data.bins});
+    const x=data.extra&&typeof data.extra==='object'?data.extra:{},log=data.stock.log,kitOk=v=>v&&Array.isArray(v.lines);
+    const kitStatus=id=>log.some(e=>e.act==='kit'&&e.kitId===id)?'closed':log.some(e=>e.kit===id&&e.act!=='kit')?'in_work':null;
+    for(const [id,v] of Object.entries(x.kitReports||{}))if(/^[A-Za-z0-9-]+$/.test(id)&&kitOk(v)&&id!==x.kitDraft?.kit)put('kits',id,{...v,kit:id,status:kitStatus(id)||(['new','assembling','in_work','returning','closed'].includes(v.status)?v.status:'in_work')});
+    if(kitOk(x.kitDraft)){const id=x.kitDraft.kit||crypto.randomUUID();put('kits',id,{...x.kitDraft,kit:id,status:kitStatus(id)||(x.kitDraft.lines.some(l=>l.done)?'assembling':'new')})}
+    if(x.racks&&typeof x.racks==='object'&&!Array.isArray(x.racks)){put('meta','racks',{racks:x.racks});rackMeta=x.racks;try{localStorage.setItem('jt-racks',JSON.stringify(rackMeta))}catch(e){}}
+    if(x.need&&Array.isArray(x.need.rows)){need=x.need;try{localStorage.setItem(NK,JSON.stringify(need))}catch(e){}}
     await st.db.commit({restore:true,writes});go('home');toast('Склад восстановлен');return;
   }
   await navigator.locks.request(LS,()=>navigator.locks.request('jt-bins',()=>{
@@ -13668,7 +13680,7 @@ async function xls(entire=false){
   if(hosted)db.collection('kits').onSnapshot(s=>{serverKits=Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));if(st.view==='kits')safeRender()});
   db.collection('purchaseRules').onSnapshot({includeMetadataChanges:true},snap=>{rules=Object.fromEntries(snap.docs.map(d=>{const r=d.data();return [keyFor(r.pn,r.unit),r]}));ruleReady=!snap.metadata.fromCache;if(st.view==='excelTools'&&document.activeElement?.tagName!=='INPUT')render()},()=>{ruleReady=false;toast('Не удалось загрузить нормы закупки')});
   db.collection('bins').onSnapshot(s=>{bins=initialBins();s.docs.forEach(doc=>{bins[doc.id]=doc.data()});st.sheets=[];safeRender()},()=>toast('Не удалось загрузить размещение лотков'));
-  db.doc('meta/queue').onSnapshot(s=>{qbox=new Set(s.exists?((s.data()||{}).boxes||[]):[]);safeRender()},()=>{});
+  db.doc('meta/queue').onSnapshot(s=>{qbox=new Set(s.exists?((s.data()||{}).boxes||[]):[]);safeRender()},()=>{});db.doc('meta/racks').onSnapshot(s=>{const r=s.exists&&(s.data()||{}).racks;if(r&&typeof r==='object'){rackMeta=r;try{localStorage.setItem('jt-racks',JSON.stringify(r))}catch(e){}safeRender()}},()=>{});
   db.collection('items').onSnapshot({includeMetadataChanges:true},s=>{const o={};s.docs.forEach(d=>{o[d.id]={...d.data(),id:d.id}});st.items=o;
     st.online=!s.metadata.fromCache;if(!st.online)st.mode='Нет связи с сервером';if(st.online){clearTimeout(tm);st.mode=typeof db.runTransaction==='function'?'Общий склад':'Общий склад · только просмотр (база без транзакций)'}safeRender()},
     ()=>{clearTimeout(tm);st.online=false;st.mode='Общая база недоступна.';safeRender()});
