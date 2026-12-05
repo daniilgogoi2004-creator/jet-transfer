@@ -35,17 +35,47 @@ async function startBot(db,hash){
     }
     if(t==='Заявки'||t==='/kits'){
       const rows=docs('kits').filter(k=>k.status!=='closed').slice(0,30);
-      return send(rows.map(k=>k.name+'\n'+({new:'Новая',assembling:'Сборка',in_work:'В работе',returning:'Возврат'}[k.status]||k.status)+' · '+(k.done??0)+'/'+(k.total??k.lines?.length??0)+'\nОтветственный: '+(k.assembler?.full_name||'Не назначен')+(['new','assembling'].includes(k.status)?'\nID: '+k.id+'\n'+(!k.assembler?'/take '+k.id:k.assembler.login===u.login?'/release '+k.id:'')+(u.role!=='staff'||k.assembler?.login===u.login?'\n/assign '+k.id+' ЛОГИН':''):'')).join('\n\n')||'Нет открытых заявок.');
+      if(!rows.length) return send('Нет открытых заявок.');
+      for(const k of rows){
+        const buttons=[];
+        if(['new','assembling'].includes(k.status)){
+          if(!k.assembler) buttons.push({text:'Взять в работу',callback_data:'take:'+k.id});
+          if(k.assembler?.login===u.login||u.role!=='staff') buttons.push({text:'Освободить',callback_data:'release:'+k.id});
+          if(u.role!=='staff'||k.assembler?.login===u.login) buttons.push({text:'Назначить / передать',callback_data:'choose:'+k.id});
+        }
+        await call('sendMessage',{chat_id:m.chat.id,text:kitText(k),...(buttons.length?{reply_markup:{inline_keyboard:buttons.filter(b=>Buffer.byteLength(b.callback_data)<=64).map(b=>[b])}}:{})});
+      }
+      return;
     }
     if(t.startsWith('/')) return send('Неизвестная команда. Используйте меню.');
     const q=norm(t);if(q.length<2||t.length>150) return send('Введите минимум два символа.');
     const rows=docs('items').filter(x=>[x.pn,x.code,x.ext,x.name].some(v=>norm(v).includes(q))).slice(0,20);
     return send(rows.map(x=>[x.pn,x.name,x.code].filter(Boolean).join(' · ')+'\nОстаток: '+(x.qty??0)+' '+(x.unit||'шт')).join('\n\n')||'Детали не найдены.');
   }
+  const kitText=k=>String(k.name).slice(0,1000)+'\nСтатус: '+({new:'Новая',assembling:'Сборка',in_work:'В работе',returning:'Возврат'}[k.status]||k.status)+'\nПрогресс: '+(k.done??0)+'/'+(k.total??k.lines?.length??0)+'\nОтветственный: '+(k.assembler?.full_name||'Не назначен');
+  async function callback(q){
+    const u=db.prepare('SELECT * FROM users WHERE tg_chat_id=? AND active=1').get(String(q.from.id));
+    const answer=text=>call('answerCallbackQuery',{callback_query_id:q.id,text,show_alert:true});
+    if(!u||q.message?.chat?.type!=='private'||String(q.message.chat.id)!==String(q.from.id)) return answer('Нет доступа.');
+    const [action,id,target]=String(q.data||'').split(':');
+    try{
+      if(action==='choose'){
+        const k=docs('kits').find(x=>x.id===id);
+        if(!k||!['new','assembling'].includes(k.status)|| (u.role==='staff'&&k.assembler?.login!==u.login)) return answer('Нет доступа.');
+        const buttons=db.prepare('SELECT id,full_name FROM users WHERE active=1 ORDER BY full_name LIMIT 50').all().map(x=>[{text:x.full_name.slice(0,60),callback_data:'assign:'+id+':'+x.id}]).filter(b=>Buffer.byteLength(b[0].callback_data)<=64);
+        await call('answerCallbackQuery',{callback_query_id:q.id});
+        return call('sendMessage',{chat_id:q.message.chat.id,text:'Выберите исполнителя:',reply_markup:{inline_keyboard:buttons}});
+      }
+      const login=action==='assign'?db.prepare('SELECT login FROM users WHERE id=? AND active=1').pluck().get(target):undefined;
+      const k=assignKit.immediate(id,action,u,login);
+      await call('answerCallbackQuery',{callback_query_id:q.id,text:'Готово'});
+      await call('editMessageText',{chat_id:q.message.chat.id,message_id:q.message.message_id,text:kitText(k),reply_markup:{inline_keyboard:[]}});
+    }catch(e){await answer(e.status?e.message:'Не удалось выполнить действие.').catch(()=>{});}
+  }
   async function poll(){
     for(;;)try{
       const offset=db.prepare('SELECT offset FROM bot_state').pluck().get();
-      for(const u of await call('getUpdates',{offset,timeout:25,allowed_updates:['message']})){
+      for(const u of await call('getUpdates',{offset,timeout:25,allowed_updates:['message','callback_query']})){
         const m=u.message, code=m?.text?.match(/^\/start ([\w-]+)$/)?.[1];
         db.transaction(()=>{
           if(code && m.chat.type==='private'){
@@ -57,7 +87,7 @@ async function startBot(db,hash){
           }
           db.prepare('UPDATE bot_state SET offset=?').run(u.update_id+1);
         })();
-        try{await reply(m);}catch{ /* delivery failure must not replay linking */ }
+        try{if(u.callback_query) await callback(u.callback_query); else await reply(m);}catch{ /* delivery failure must not replay linking */ }
       }
     }catch{await delay(4000);}
   }
