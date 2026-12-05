@@ -17,4 +17,4 @@ jobs:
           node-version: '20'
       - run: npm ci
       - run: node --check app.js && node --check store.js && node --check telegram.js && node --check telegram-auth.js
-      - run: node --test assignment.test.js telegram-auth.test.js
+      - run: node --test assignment.test.js telegram-auth.test.js telegram-webapp.test.js
