@@ -412,6 +412,11 @@ button:active,.btn:active,label.btn:active{transform:scale(.97)}
 <main class="wrap" id="app"></main>
 
 <nav class="bnav" aria-label="Разделы"><div class="wrap">
+<button type="button" class="crm-nav crm-overview" data-nav="overview"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>Обзор</button>
+<button type="button" class="crm-nav crm-kits" data-nav="kits"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 7h16v13H4z M9 7V4h6v3"/></svg>Заявки</button>
+<button type="button" class="crm-nav crm-tasks" data-nav="tasks"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 4h16v16H4z M7 12l3 3 7-7"/></svg>Задачи</button>
+<button type="button" class="crm-nav crm-aircraft" data-nav="aircraft"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3v17 M3 15l9-7 9 7 M8 21l4-3 4 3"/></svg>Воздушные суда</button>
+<button type="button" class="crm-nav crm-users" data-account="users" hidden><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M15 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0 M4 21v-2a8 8 0 0 1 16 0v2"/></svg>Сотрудники</button>
   <button data-nav="home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3 3.5 7.5v9L12 21l8.5-4.5v-9z"/><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9"/></svg>Склад</button>
   <button data-nav="list"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/></svg>Список</button>
   <button type="button" data-open-scanner aria-haspopup="dialog" aria-controls="jt-scanner" aria-label="Сканировать QR-код"><svg viewBox="0 0 32 32" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M4 11V5h6M22 5h6v6M28 21v6h-6M10 27H4v-6"/><rect x="11" y="11" width="4" height="4" fill="#fff" stroke="none"/><rect x="17" y="11" width="4" height="4" fill="#fff" stroke="none"/><rect x="11" y="17" width="4" height="4" fill="#fff" stroke="none"/><rect x="17" y="17" width="4" height="4" fill="#fff" stroke="none"/></svg>Сканер</button>
@@ -12067,7 +12072,7 @@ const boxShort=k=>bins[k]?'Лоток '+addr(bins[k]):'Лоток';
 const legacyPlace=k=>/^\d+-\d+$/.test(k)?'П'+k.replace('-','-Я'):locName(k);
 const ARR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16M14 6l6 6-6 6"/></svg>';
 const BACK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H4M10 6l-6 6 6 6"/></svg>';
-const st={items:{},log:[],view:'home',arg:null,prev:null,pending:null,db:null,dl:null,q:'',low:false,sheets:[],mode:'Только на этом устройстве'};
+const st={items:{},log:[],view:'overview',arg:null,prev:null,pending:null,db:null,dl:null,q:'',low:false,sheets:[],mode:'Только на этом устройстве'};
 let toastT;
 const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),2600)};
 const vib=()=>{try{navigator.vibrate&&navigator.vibrate(40)}catch(e){}};
@@ -12441,15 +12446,16 @@ async function operation(action){
 
 /* навигация */
 function go(view,arg){if(pick&&(view!==st.view||arg!==st.arg)){pick=null;pickBar()}if(view==='box'&&(st.view!=='box'||st.arg!==arg)){boxTab='bags';boxQuery='';boxLog=null;boxLoad++}if(view==='list')resultLimit=50;if(view!=='item')st.justAdded=null;if(view!==st.view||arg!==st.arg)st.prev={view:st.view,arg:st.arg};st.view=view;st.arg=arg;render();window.scrollTo(0,0)}
-const tabOf=v=>({kitReport:'home',buyList:'home',needList:'home',kits:'home',kitNew:'home',kitBack:'home',home:'home',box:'home',item:'home',form:'home',list:'list',log:'log',labels:'labels'})[v];
+const tabOf=v=>({overview:'overview',tasks:'tasks',aircraft:'aircraft',kitReport:'kits',buyList:'kits',needList:'kits',kits:'kits',kitNew:'kits',kitBack:'kits',home:'home',box:'home',item:'home',form:'home',list:'list',log:'log',labels:'labels'})[v];
 function render(){
   if(hosted&&!account)return;
   tileObserver?.disconnect();
   $('#write-error').hidden=true;
   document.querySelectorAll('.bnav [data-nav]').forEach(b=>b.classList.toggle('on',b.dataset.nav===tabOf(st.view)));
   const ban=st.pending&&st.items[st.pending]?`<div class="banner"><span>Перемещаю «${esc(st.items[st.pending].name)}»: отсканируй QR нового лотка</span><button class="btn" data-cancel>Отмена</button></div>`:'';
-  const V={profile,users,userForm,notifications,home,box,item,form,list,log,labels,excelTools,matches,countView,placement,stockForm,returnView,seqIssue,kits,kitNew,kitBack,needList,buyList,kitReport}[st.view]||home;
-  $('#app').innerHTML=(st.view==='home'&&st.mode!=='Только на этом устройстве'?'<p class="note" role="status">'+esc(st.mode)+'</p>':'')+ban+V(st.arg);
+  document.querySelector('.crm-users').hidden=!manager();
+  const V={overview,tasks,aircraft,profile,users,userForm,notifications,home,box,item,form,list,log,labels,excelTools,matches,countView,placement,stockForm,returnView,seqIssue,kits,kitNew,kitBack,needList,buyList,kitReport}[st.view]||home;
+  $('#app').innerHTML=(['overview','home'].includes(st.view)&&st.mode!=='Только на этом устройстве'?'<p class="note" role="status">'+esc(st.mode)+'</p>':'')+ban+V(st.arg);
   if(st.view==='excelTools')loadRule();
   if(st.view==='form')bindForm();
   if(st.view==='box'){
@@ -12532,7 +12538,14 @@ function kitNew(){const d=kitDraft||(kitDraft={name:'',who:'',lines:[]});d.lines
     d.lines.forEach((x,j)=>{if(!x.free||attached.has(j))return;if((l.k&&x.gap===l.k)||(x.short&&!x.gap&&pn&&!seenPN.has(pn)&&normPN(x.pn)===pn)){mine.push(j);attached.add(j)}});
     if(pn)seenPN.add(pn);if(mine.length)att.set(ix,mine)});
   const buy=(x,j)=>'<div class="kit-buy'+(x.done?' on':'')+'"><button type="button" class="kit-chk'+(x.done?' on':'')+'" data-kit-chk="'+j+'" aria-label="Докупил">'+(x.done?'✓':'')+'</button><span><b>Докупить '+esc(x.n)+' '+U(x)+'</b><small>'+(x.done?'докуплено · '+esc(x.at||''):'отметь, когда докупишь или найдёшь')+'</small></span></div>';
-  const rowFull=(l,ix)=>{let h=row(l,ix);const b=att.get(ix);if(b)h=h.slice(0,-6)+b.map(j=>buy(d.lines[j],j)).join('')+'</div>';return h};
+  const rowFull=(l,ix)=>{let h=row(l,ix);
+    const target=Number(l.of||l.need);
+    if(target>0){
+      const collected=l.done?Number(l.n)||0:0;
+      const progress='<progress class="crm-progress" aria-label="Собрано '+esc(collected)+' из '+esc(target)+'" value="'+Math.max(0,Math.min(collected,target))+'" max="'+target+'"></progress>';
+      h=h.slice(0,-6)+progress+'</div>';
+    }
+    const b=att.get(ix);if(b)h=h.slice(0,-6)+b.map(j=>buy(d.lines[j],j)).join('')+'</div>';return h};
   const kind=l=>l.free&&!l.short&&!l.gap?'f':(l.of||l.short||l.gap)?'p':'s';
   const grp=k=>d.lines.map((l,ix)=>[l,ix]).filter(([l,ix])=>(att.has(ix)?'p':kind(l))===k&&!attached.has(ix)),cnt=g=>g.filter(([l])=>l.done).length;
   const nm=x=>String(x[0].pn||st.items[x[0].id]?.pn||x[0].name||'');
@@ -12774,6 +12787,43 @@ document.addEventListener('input',event=>{
   document.getElementById('detached-empty').hidden=matches>0;
 });
 document.querySelector('[data-low-stock]').addEventListener('click',()=>{if(manager())return go('notifications');st.low=true;st.q='';go('list')});
+function activeWork(){
+  const rows=Object.values(serverKits).filter(k=>k.status!=='closed')
+    .sort((a,b)=>String(b.t_updated).localeCompare(String(a.t_updated)))
+    .map(k=>({name:k.name,who:k.assembler?.full_name,status:k.status,open:'data-server-kit="'+esc(k.id)+'"'}));
+  for(const k of openKits()){
+    if(!serverKits[k.id])rows.push({name:k.name,who:k.who,status:'in_work',open:'data-kit-open="'+esc(k.id)+'"'});
+  }
+  if(!hosted&&kitDraft?.lines?.some(l=>!l.done)){
+    return [{name:kitDraft.name,who:kitDraft.who,status:'assembling',open:'data-kit-new'},...rows.filter(r=>r.open!=='data-kit-open="'+esc(kitDraft.kit)+'"')];
+  }
+  return rows;
+}
+function workRows(rows){
+  return rows.map(r=>`<button class="crm-row" ${r.open}><span><b>${esc(r.name||'Без названия')}</b><small>${esc(r.who||'Ответственный не назначен')}</small></span><em class="crm-status" data-stage="${esc(r.status)}">${esc(kitLabels[r.status]?.[0]||r.status)}</em></button>`).join('');
+}
+function overview(){
+  const rows=activeWork();
+  return `<header class="crm-heading"><h1>Обзор работ</h1><button class="btn" data-kit-fresh>+ Заявка</button></header>
+    <section class="crm-panel"><header><h2>Активные заявки</h2><button class="linkbtn" data-nav="kits">Все заявки</button></header>
+    ${workRows(rows.slice(0,5))||'<p class="note">Активных заявок пока нет</p>'}</section>
+    <details class="crm-mobile-links"><summary>Разделы CRM</summary><button class="btn" data-nav="tasks">Задачи</button><button class="btn" data-nav="aircraft">Воздушные суда</button>${manager()?button('Сотрудники','users'):''}</details>`+home();
+}
+function tasks(){
+  const rows=activeWork();
+  return back('Обзор','overview')+'<h1>Задачи по заявкам</h1>'+ (workRows(rows)||'<p class="empty">Открытых задач пока нет</p>');
+}
+function aircraft(){
+  const byBoard=new Map();
+  for(const row of activeWork()){
+    const boards=String(row.name||'').toUpperCase().match(/\bRA-\d{5}\b/g)||[];
+    for(const board of new Set(boards)){
+      if(!byBoard.has(board))byBoard.set(board,[]);
+      byBoard.get(board).push(row);
+    }
+  }
+  return back('Обзор','overview')+'<h1>Воздушные суда</h1><p class="sub">Борта из активных заявок</p>'+([...byBoard].map(([board,rows])=>'<section class="crm-panel"><h2>'+esc(board)+'</h2>'+workRows(rows)+'</section>').join('')||'<p class="empty">В названиях активных заявок пока нет бортовых номеров RA.</p>');
+}
 function home(){
   const a=Object.values(st.items),counts=new Map(),racks=new Map([[1,new Map()]]),detached=[];
   let low=0,boxes=0;
@@ -13718,14 +13768,14 @@ async function xls(entire=false){
   st.connecting=false;if(!db){st.mode='Нет связи с общим складом';render();return}st.db=db;st.mode='Подключаюсь к общей базе…';
   const tm=setTimeout(()=>{st.mode='Общая база пока недоступна — данные могут быть устаревшими.';if(['labels','home'].includes(st.view))render()},10000);
   const safeRender=()=>{if(!['form','stockForm','returnView'].includes(st.view)&&!document.querySelector('.bin-tools[open]')&&!(document.activeElement&&document.activeElement.tagName==='INPUT'))render()};
-  if(hosted)db.collection('kits').onSnapshot(s=>{serverKits=Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));if(st.view==='kits')safeRender()});
+  if(hosted)db.collection('kits').onSnapshot(s=>{serverKits=Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));if(['kits','overview','tasks','aircraft'].includes(st.view))safeRender()});
   db.collection('purchaseRules').onSnapshot({includeMetadataChanges:true},snap=>{rules=Object.fromEntries(snap.docs.map(d=>{const r=d.data();return [keyFor(r.pn,r.unit),r]}));ruleReady=!snap.metadata.fromCache;if(st.view==='excelTools'&&document.activeElement?.tagName!=='INPUT')render()},()=>{ruleReady=false;toast('Не удалось загрузить нормы закупки')});
   db.collection('bins').onSnapshot(s=>{bins=initialBins();s.docs.forEach(doc=>{bins[doc.id]=doc.data()});st.sheets=[];safeRender()},()=>toast('Не удалось загрузить размещение лотков'));
   db.doc('meta/queue').onSnapshot(s=>{qbox=new Set(s.exists?((s.data()||{}).boxes||[]):[]);safeRender()},()=>{});db.doc('meta/racks').onSnapshot(s=>{const r=s.exists&&(s.data()||{}).racks;if(r&&typeof r==='object'){rackMeta=r;try{localStorage.setItem('jt-racks',JSON.stringify(r))}catch(e){}safeRender()}},()=>{});
   db.collection('items').onSnapshot({includeMetadataChanges:true},s=>{const o={};s.docs.forEach(d=>{o[d.id]={...d.data(),id:d.id}});st.items=o;
     st.online=!s.metadata.fromCache;if(!st.online)st.mode='Нет связи с сервером';if(st.online){clearTimeout(tm);st.mode=typeof db.runTransaction==='function'?'Общий склад':'Общий склад · только просмотр (база без транзакций)'}safeRender()},
     ()=>{clearTimeout(tm);st.online=false;st.mode='Общая база недоступна.';safeRender()});
-  (hosted?db.collection('log').orderBy('t','desc'):db.collection('log').orderBy('t','desc').limit(300)).onSnapshot(s=>{st.log=s.docs.map(d=>({...d.data(),id:d.id}));if(st.view==='log')render()},()=>{});
+  (hosted?db.collection('log').orderBy('t','desc'):db.collection('log').orderBy('t','desc').limit(300)).onSnapshot(s=>{st.log=s.docs.map(d=>({...d.data(),id:d.id}));if(st.view==='log')render();else if(['overview','tasks','aircraft'].includes(st.view))safeRender()},()=>{});
 })();
 /* плавность и свайпы в стиле G-Wings */
 (function(){var order=['home','list','log','labels'],app=document.getElementById('app');if(!app||typeof go!=='function')return;
@@ -13803,5 +13853,52 @@ body:has(#jt-pick) #app{padding-bottom:84px}
 .lg2-exp .box.jt-data{border:0;padding:0 0 16px;margin:0;background:none}
 .lg2-exp .box.jt-data h3{display:none}
 .auth-only .bnav,.auth-only .top button{display:none}.auth-only #app{max-width:420px;padding-top:10vh}
+</style><style id="crm-graphite">
+.crm-nav,.crm-mobile-links,.bnav [hidden]{display:none}
+@media screen{
+:root{--surface:#14171a;--line:#626a70;--line2:#383f45;--acc:#abc7d8}
+.crm-heading,.crm-panel>header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.crm-heading h1,.crm-panel h2{margin:0}.crm-heading{margin:14px 0 20px}
+.crm-panel,.home-layout{border:1px solid var(--line);border-radius:14px;padding:clamp(12px,2vw,24px);margin-bottom:20px;min-width:0}
+.crm-panel h2{font-size:clamp(18px,2vw,24px)}.crm-panel>header{margin-bottom:10px}
+.crm-row{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:14px 0;border:0;border-bottom:1px solid var(--line2);background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer}
+.crm-row:last-child{border-bottom:0}.crm-row span{min-width:0;overflow-wrap:anywhere}.crm-row small{display:block;color:var(--mute)}
+.crm-status{flex:none;color:#c7dfed;background:#2c3c47;font:600 12px system-ui;border-radius:6px;padding:5px 8px}
+.crm-status[data-stage=in_work],.crm-status[data-stage=assembling]{color:#241810;background:#efac80}
+.home-layout .home-rack{border-color:var(--line2)}.home-rack .bin i{background:#465762;inset:10% 1% 3%;clip-path:polygon(0 0,17% 0,20% 14%,80% 14%,83% 0,100% 0,94% 100%,6% 100%)}
+.home-rack .bin .bdg{top:38%;background:transparent;border:0;color:white;box-shadow:none}
+.home-rack .bin:is(:focus-visible,:hover,.hl) i{background:#708c9f}
+.home-rack .plank{background:#959fa6}.kit-line:has(.crm-progress){flex-wrap:wrap}
+.crm-progress{display:block;width:100%;height:4px;flex:0 0 100%;appearance:none;border:0;border-radius:4px;overflow:hidden;background:#35404a;color:var(--acc)}
+.crm-progress::-webkit-progress-bar{background:#35404a}.crm-progress::-webkit-progress-value{background:var(--acc)}.crm-progress::-moz-progress-bar{background:var(--acc)}
+.bnav .crm-nav{display:none}.bnav [hidden]{display:none!important}
+@media(max-width:979px){
+.bnav .crm-overview{display:flex}.bnav [data-nav=home]{display:none}
+.crm-mobile-links{display:block;margin-bottom:16px}.crm-mobile-links summary{padding:10px 0;cursor:pointer}.crm-mobile-links .btn{margin:4px}
+.home-layout{padding:12px}.crm-heading h1{font-size:30px}
+}
+@media(min-width:980px){
+body:not(.auth-only){padding-left:216px;padding-bottom:32px!important}
+body:not(.auth-only) .top .client{position:fixed;left:16px;top:17px;width:177px;z-index:20}
+.top .wrap{justify-content:flex-end;gap:12px}
+.bnav{top:0;bottom:0;right:auto;width:216px;border:0;border-right:1px solid var(--line2);padding:82px 12px 16px;overflow-y:auto;z-index:10}
+.bnav .wrap{display:flex;flex-direction:column;gap:4px;padding:0}
+.bnav button,.bnav .crm-nav{display:flex;flex-direction:row;justify-content:flex-start;gap:12px;min-height:44px;padding:8px 14px;font-size:15px;border-radius:8px}
+.bnav button.on{background:#30404a;color:white}.bnav button.on::after{display:none}
+.bnav button svg,.bnav button[data-open-scanner] svg{width:20px!important;height:20px!important;padding:0!important;border:0!important}
+#app:has(.home-layout){max-width:1280px}
+.crm-heading~.home-layout{display:block}
+.crm-heading~.home-layout .home-start{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:center;margin-bottom:16px}
+.crm-heading~.home-layout .home-start h1{grid-column:1/-1;font-size:26px;margin:0}
+.crm-heading~.home-layout .stats{grid-column:1/-1;max-width:540px;margin:0}
+.crm-heading~.home-layout .stat{border:0;justify-content:start;padding-left:0}
+.crm-heading~.home-layout .home-start :is(.scan,.search,.kit-home,.bin-tools,.row2){margin:0}
+.crm-heading~.home-layout .home-rack .bin{aspect-ratio:auto;height:clamp(38px,4vw,55px)}
+.crm-heading~.home-layout .home-rack .bins{min-height:44px}
+.crm-heading~.home-layout .home-rack .sh{padding-top:8px}
+.crm-heading~.home-layout .home-rack .plank{height:9px}
+.home-layout{grid-template-columns:minmax(235px,.8fr) minmax(290px,1.3fr);gap:20px}
+}
+}
 </style></body>
 </html>
