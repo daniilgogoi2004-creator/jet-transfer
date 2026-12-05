@@ -97,6 +97,7 @@ const assignKit=db.transaction((id,action,user,targetLogin)=>{
     if(!target) fail(404,'Сотрудник не найден');
     next=actor(target);
   }else fail(400,'Неизвестное действие');
+  if((next?.login||null)===(owner||null)) return k;
   const updated={...k,assembler:next,t_updated:now(),assignment_history:[...(k.assignment_history||[]),{t:now(),by:actor(fresh),from:k.assembler||null,to:next,action}]};
   save('kits',id,updated);
   if(next&&next.login!==owner){
