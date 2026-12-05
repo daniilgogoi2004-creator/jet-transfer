@@ -80,7 +80,7 @@ async function startBot(db,hash){
       await send('Создать профиль: /newstaff логин Имя Фамилия | Должность\nЖурнал: /staffaudit');
       return send(db.prepare('SELECT login,full_name,position,role,active FROM users ORDER BY full_name').all().map(x=>x.full_name+' — '+x.position+' ('+x.role+') · '+(x.active?'Активен':'Отключён')+(x.role==='staff'?'\n/'+(x.active?'disable':'enable')+' '+x.login:'')).join('\n')||'Нет сотрудников.');
     }
-    const cmd=t.match(/^\/(take|release|assign)\s+(\S+)(?:\s+(\S+))?$/);
+    const cmd=t.match(/^\/(take|release|assign|join|leave)\s+(\S+)(?:\s+(\S+))?$/);
     if(cmd){
       try{
         const k=assignKit.immediate(cmd[2],cmd[1],u,cmd[3]);
@@ -93,6 +93,7 @@ async function startBot(db,hash){
       for(const k of rows){
         const buttons=[];
         if(['new','assembling'].includes(k.status)){
+          if(k.assembler&&k.assembler.login!==u.login) buttons.push({text:(k.participants||[]).some(p=>p.login===u.login)?'Выйти из сборки':'Присоединиться',callback_data:((k.participants||[]).some(p=>p.login===u.login)?'leave:':'join:')+k.id});
           if(!k.assembler) buttons.push({text:'Взять в работу',callback_data:'take:'+k.id});
           if(k.assembler?.login===u.login||u.role!=='staff') buttons.push({text:'Освободить',callback_data:'release:'+k.id});
           if(u.role!=='staff'||k.assembler?.login===u.login) buttons.push({text:'Назначить / передать',callback_data:'choose:'+k.id});
