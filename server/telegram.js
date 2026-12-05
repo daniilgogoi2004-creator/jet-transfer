@@ -137,7 +137,7 @@ async function startBot(db,hash){
     const u=db.prepare('SELECT * FROM users WHERE tg_chat_id=? AND active=1').get(String(q.from.id));
     const answer=text=>call('answerCallbackQuery',{callback_query_id:q.id,text,show_alert:true});
     const privateChat=q.message?.chat?.type==='private'&&String(q.message.chat.id)===String(q.from.id);
-    const groupChat=!!process.env.BOT_GROUP_ID&&String(q.message?.chat?.id)===process.env.BOT_GROUP_ID&&String(q.data||'').startsWith('take:');
+    const groupChat=!!process.env.BOT_GROUP_ID&&String(q.message?.chat?.id)===process.env.BOT_GROUP_ID&&/^(take|join|leave):/.test(String(q.data||''));
     if(!u||(!privateChat&&!groupChat)) return answer('Нет доступа.');
     const [action,id,target]=String(q.data||'').split(':');
     try{
@@ -151,6 +151,7 @@ async function startBot(db,hash){
       const login=action==='assign'?db.prepare('SELECT login FROM users WHERE id=? AND active=1').pluck().get(target):undefined;
       const k=assignKit.immediate(id,action,u,login);
       await call('answerCallbackQuery',{callback_query_id:q.id,text:'Готово'});
+      if(groupChat) return;
       await call('editMessageText',{chat_id:q.message.chat.id,message_id:q.message.message_id,text:kitText(k),reply_markup:{inline_keyboard:[]}});
     }catch(e){await answer(e.status?e.message:'Не удалось выполнить действие.').catch(()=>{});}
   }
@@ -177,21 +178,21 @@ async function startBot(db,hash){
   db.exec('CREATE TABLE IF NOT EXISTS bot_group_cards(chat TEXT,kit TEXT,message INTEGER,body TEXT,PRIMARY KEY(chat,kit))');
   async function syncGroup(){
     if(!group||!/^-[0-9]+$/.test(group)) return;
-    for(const k of docs('kits')){
+    for(const k of docs('kits')){try{
       const old=db.prepare('SELECT * FROM bot_group_cards WHERE chat=? AND kit=?').get(group,k.id);
       if(!old&&k.status==='closed') continue;
-      const body=kitText(k);
+      const body=kitText(k)+(k.participants?.length?'\nУчастники: '+k.participants.map(p=>p.full_name).join(', '):'');
       if(old?.body===body) continue;
-      const buttons=!k.assembler&&['new','assembling'].includes(k.status)&&Buffer.byteLength('take:'+k.id)<=64?[[{text:'Взять в работу',callback_data:'take:'+k.id}]]:[];
+      const buttons=!k.assembler&&['new','assembling'].includes(k.status)&&Buffer.byteLength('take:'+k.id)<=64?[[{text:'Взять в работу',callback_data:'take:'+k.id}]]:k.assembler&&['new','assembling'].includes(k.status)&&Buffer.byteLength('join:'+k.id)<=64?[[{text:'Присоединиться',callback_data:'join:'+k.id},{text:'Выйти',callback_data:'leave:'+k.id}]]:[];
       const payload={chat_id:group,text:body,reply_markup:{inline_keyboard:buttons}};
       if(old){
-        await call('editMessageText',{...payload,message_id:old.message});
+        try{await call('editMessageText',{...payload,message_id:old.message});}catch(e){if(!/message is not modified/i.test(e.message)) throw e;}
         db.prepare('UPDATE bot_group_cards SET body=? WHERE chat=? AND kit=?').run(body,group,k.id);
       }else{
         const m=await call('sendMessage',payload);
         db.prepare('INSERT INTO bot_group_cards VALUES(?,?,?,?)').run(group,k.id,m.message_id,body);
       }
-    }
+    }catch(e){console.warn('Group card update failed:',k.id,e.message);}}
   }
   db.exec('CREATE TABLE IF NOT EXISTS bot_daily(day TEXT,recipient TEXT,PRIMARY KEY(day,recipient))');
   const report=()=>{const rows=docs('kits').filter(k=>k.status!=='closed');return 'Сводка склада\nОткрытых заявок: '+rows.length+'\n\n'+rows.map(kitText).join('\n\n');};
