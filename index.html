@@ -13865,9 +13865,10 @@ body:has(#jt-pick) #app{padding-bottom:84px}
 .crm-row:last-child{border-bottom:0}.crm-row span{min-width:0;overflow-wrap:anywhere}.crm-row small{display:block;color:var(--mute)}
 .crm-status{flex:none;color:#c7dfed;background:#2c3c47;font:600 12px system-ui;border-radius:6px;padding:5px 8px}
 .crm-status[data-stage=in_work],.crm-status[data-stage=assembling]{color:#241810;background:#efac80}
-.home-layout .home-rack{border-color:var(--line2)}.home-rack .bin i{background:#465762;inset:10% 1% 3%;clip-path:polygon(0 0,17% 0,20% 14%,80% 14%,83% 0,100% 0,94% 100%,6% 100%)}
-.home-rack .bin .bdg{top:38%;background:transparent;border:0;color:white;box-shadow:none}
-.home-rack .bin:is(:focus-visible,:hover,.hl) i{background:#708c9f}
+.home-layout .home-rack{border-color:var(--line2)}
+.home-rack .bin{width:min(100%,88px);height:auto;aspect-ratio:90/63;justify-self:center}
+.home-rack .bin .bdg{top:0;min-width:20px;height:18px;font:700 clamp(11px,2cqw,14px)/1 system-ui;color:#fff;background:#202a32;border:1px solid #74828d;border-radius:6px;box-shadow:none}
+.home-rack .bin:is(:focus-visible,:hover,.hl) i{filter:brightness(1.2)}
 .home-rack .plank{background:#959fa6}.kit-line:has(.crm-progress){flex-wrap:wrap}
 .crm-progress{display:block;width:100%;height:4px;flex:0 0 100%;appearance:none;border:0;border-radius:4px;overflow:hidden;background:#35404a;color:var(--acc)}
 .crm-progress::-webkit-progress-bar{background:#35404a}.crm-progress::-webkit-progress-value{background:var(--acc)}.crm-progress::-moz-progress-bar{background:var(--acc)}
@@ -13898,7 +13899,6 @@ body:not(.auth-only) .top .client{position:fixed;left:16px;top:17px;width:177px;
 .crm-heading~.home-layout .home-rack{order:2;grid-column:1/-1;margin:0;padding:12px;border-color:var(--line2)}
 .crm-heading~.home-layout :is(.row2,.kit-home,.bin-tools,.rk-add,.legend,.tools-box,.rk-form){order:3;grid-column:1/-1;margin:0}
 .crm-heading~.home-layout .home-racks>:not(.home-rack){order:3;grid-column:1/-1}
-.crm-heading~.home-layout .home-rack .bin{aspect-ratio:auto;height:36px}
 .crm-heading~.home-layout .home-rack .bins{min-height:36px}
 .crm-heading~.home-layout .home-rack .sh{padding-top:4px}
 .crm-heading~.home-layout .home-rack .rack{padding:2px 14px}
