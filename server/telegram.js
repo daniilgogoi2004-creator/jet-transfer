@@ -321,7 +321,7 @@ async function startBot(db,hash){
       const k=docs('kits').find(x=>x.id===n.kit_id);
       if(!k|| (k.status==='closed'&&n.kind!=='closed')) continue;
       const title={shortage:'Требуется закупка / проверка наличия',in_work:'Заявка взята в работу',closed:'Заявка закрыта'}[n.kind];
-      await call('sendMessage',{chat_id:group,text:title+'\n'+kitText(k)});
+      await call('sendMessage',{chat_id:group,text:title+'\n'+kitText(k),reply_markup:{inline_keyboard:[[{text:'Открыть Jet Transfer',url:process.env.WEBAPP_URL||'https://212-193-50-33.sslip.io/'}]]}});
       db.prepare('INSERT OR IGNORE INTO bot_group_events VALUES(?,?,?)').run(group,n.kind,n.kit_id);
     }
   }
