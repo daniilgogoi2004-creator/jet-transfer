@@ -12079,8 +12079,187 @@ const plural=(n,a,b,c)=>{const m=n%10,h=n%100;return m===1&&h!==11?a:m>=2&&m<=4&
 
 /* хранилище */
 const LS='sklad-v1';
-const sharedRequired=!!window.claude?.use || localStorage.getItem('jt-shared')==='1';
+const hosted=!!document.querySelector('meta[name="jt-server"]');
+let account=null, serverKits={}, notices=[], draftQueue=Promise.resolve();
+const manager=()=>account && account.role!=='staff';
+async function api(path,body,method){
+  let res;
+  try{res=await fetch('/api/'+path,{method:method||(body===undefined?'GET':'POST'),cache:'no-store',headers:body===undefined?{}:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(32000)})}
+  catch{throw Error('Нет связи, повтори')}
+  const data=await res.json().catch(()=>({}));
+  if(!res.ok){
+    if(res.status===401 && account){sessionStorage.removeItem('jt-account');location.reload()}
+    throw Object.assign(Error(data.error||'Запрос не выполнен'),{status:res.status});
+  }
+  return data;
+}
+async function createServerDb(login){
+  let rev=0,online=false;
+  const docs=new Map(), listeners=new Set();
+  const storage=await new Promise(resolve=>{
+    const r=indexedDB.open('jt-server-'+login,1);
+    r.onupgradeneeded=()=>r.result.createObjectStore('docs',{keyPath:['col','id']});
+    r.onerror=()=>resolve(null);r.onsuccess=()=>resolve(r.result);
+  });
+  const key=(col,id)=>JSON.stringify([col,id]);
+  if(storage) await new Promise(resolve=>{
+    const r=storage.transaction('docs').objectStore('docs').getAll();
+    r.onsuccess=()=>{for(const d of r.result) docs.set(key(d.col,d.id),d);resolve()};
+    r.onerror=resolve;
+  });
+  const notify=cols=>{for(const l of listeners)if(!cols||cols.has(l.col))l.next()};
+  function apply(s,full){
+    if(!full&&!s.reset&&s.rev<rev)return;
+    const was=online,changed=new Set();
+    const cache=storage?.transaction('docs','readwrite').objectStore('docs');
+    if(full||s.reset){docs.clear();cache?.clear()}
+    for(const d of s.changes){docs.set(key(d.col,d.id),d);cache?.put(d);changed.add(d.col)}
+    online=true;rev=s.rev;
+    notify(!was||full||s.reset?null:changed);
+  }
+  async function sync(wait){
+    const from=rev;
+    try{const s=await api('sync?since='+from+(wait?'':'&wait=0'));if(s.rev>=rev||s.reset)apply(s,from===0)}
+    catch(e){if(online){online=false;notify()}throw e}
+  }
+  function snap(d,id){return {id,exists:d?.data!=null,data:()=>structuredClone(d?.data),metadata:{fromCache:!online}}}
+  function listen(col,read,args){
+    const callback=typeof args[0]==='function'?args[0]:args[1];
+    const l={col,next:()=>callback(read())};listeners.add(l);l.next();return ()=>listeners.delete(l);
+  }
+  async function commit(body){
+    if(!online||!navigator.onLine)throw Error('Нет связи, повтори');
+    const result=await api('tx',body);await sync(false);return result;
+  }
+  function ref(col,id=crypto.randomUUID()){
+    const read=()=>snap(docs.get(key(col,id)),id);
+    return {col,id,get:async(opts)=>{if(opts?.source==='server')await sync(false);return read()},
+      set:data=>commit({writes:[{col,id,data}]}),delete:()=>commit({writes:[{col,id,data:null}]}),onSnapshot:(...args)=>listen(col,read,args)};
+  }
+  function collection(col,field,dir='asc',limit=Infinity){
+    const read=()=>{
+      let rows=Array.from(docs.values()).filter(d=>d.col===col&&d.data!==null);
+      if(field)rows.sort((a,b)=>(a.data[field]<b.data[field]?-1:a.data[field]>b.data[field]?1:0)*(dir==='desc'?-1:1));
+      return {docs:rows.slice(0,limit).map(d=>snap(d,d.id)),metadata:{fromCache:!online}};
+    };
+    return {doc:id=>ref(col,id),get:async(opts)=>{if(opts?.source==='server')await sync(false);return read()},
+      add:async data=>ref(col,(await commit({adds:[{col,data}]})).ids[0]),orderBy:(f,d)=>collection(col,f,d,limit),limit:n=>collection(col,field,dir,n),onSnapshot:(...args)=>listen(col,read,args)};
+  }
+  async function runTransaction(fn){
+    for(let i=0;i<5;i++){
+      const reads=new Map(),writes=[],snapshot=new Map(docs);
+      const result=await fn({get:async({col,id})=>{const k=key(col,id),d=snapshot.get(k);reads.set(k,{col,id,rev:d?.rev||0});return snap(d,id)},
+        set:({col,id},data)=>writes.push({col,id,data}),delete:({col,id})=>writes.push({col,id,data:null})});
+      try{await commit({reads:[...reads.values()],writes});return result}
+      catch(e){if(e.status!==409||i===4)throw e;await sync(false)}
+    }
+  }
+  setTimeout(async()=>{for(;;){try{await sync(true);if(rev)continue}catch{}await new Promise(r=>setTimeout(r,1200))}},0);
+  return {collection,doc:path=>ref(...path.split('/')),runTransaction,commit};
+}
+function loginScreen(message=''){
+  document.body.classList.add('auth-only');
+  $('#app').innerHTML='<h1>Вход на склад</h1><form id="server-login"><div class="field"><label>Логин<input name="login" required autocomplete="username"></label></div><div class="field"><label>Пароль<input name="password" type="password" required autocomplete="current-password"></label></div><button class="btn pri wide">Войти</button><p class="note" role="alert"></p></form>';
+  const form=$('#server-login'),error=form.querySelector('[role=alert]');
+  error.textContent=message;
+  form.onsubmit=async e=>{e.preventDefault();try{await api('login',Object.fromEntries(new FormData(form)));location.reload()}catch(err){error.textContent=err.message}};
+}
+async function connectAccount(){
+  try{account=await api('me');sessionStorage.setItem('jt-account',JSON.stringify(account))}
+  catch(e){if(e.status===401)sessionStorage.removeItem('jt-account');
+    account=JSON.parse(sessionStorage.getItem('jt-account')||'null');
+    if(!account){loginScreen(e.status===401?'':e.message);return false}}
+  const db=await createServerDb(account.login);
+  document.body.classList.remove('auth-only');
+  window.claude={use:name=>name==='db'?Promise.resolve(db):Promise.reject()};
+  const profile=document.createElement('button');profile.className='btn';profile.textContent='Профиль';profile.onclick=()=>go('profile');
+  document.querySelector('[data-low-stock]').before(profile);
+  if(manager()){
+    async function refresh(){try{notices=await api('notifications');updateBell();if(st.view==='notifications')render()}catch{}}
+    refresh();setInterval(refresh,5000);
+  }
+  return true;
+}
+function updateBell(){
+  const bell=document.querySelector('[data-low-stock]');
+  if(!manager())return;
+  let badge=bell.querySelector('.nb');const n=notices.filter(v=>!v.seen).length;
+  if(!n){badge?.remove();return}
+  if(!badge){badge=document.createElement('span');badge.className='nb bell-nb';bell.append(badge)}
+  badge.textContent=n;
+}
+const button=(text,action)=>'<button class="btn wide" data-account="'+action+'">'+text+'</button>';
+function profile(){return back('Склад','home')+'<h1>Профиль</h1><p>'+esc(account.full_name)+' · '+esc(account.position)+'</p>'+button('Подключить Telegram','telegram')+(manager()?button('Пользователи','users'):'')+button('Выйти','logout')}
+function notifications(){return back('Профиль','profile')+'<h1>Уведомления</h1>'+button('Отметить прочитанными','read')+button('Низкий остаток','low')+notices.map(n=>'<article class="box"><small>'+esc(fmtT(n.created))+(n.seen?'':' · Новое')+'</small><p style="white-space:pre-line">'+esc(n.text)+'</p></article>').join('')}
+let userList=[],editUser=null;
+function users(){return back('Профиль','profile')+'<h1>Пользователи</h1>'+button('Добавить пользователя','add')+userList.map(u=>'<article class="box"><b>'+esc(u.full_name)+'</b><p>'+[u.position,u.login,u.role,u.active?'Активен':'Отключён'].map(esc).join(' · ')+'</p>'+(u.role==='dev'&&account.role!=='dev'?'':button('Изменить / сбросить пароль','edit-'+u.id)+button(u.active?'Отключить':'Включить','active-'+u.id))+'</article>').join('')}
+function userForm(){
+  const u=editUser||{},fields=[['full_name','ФИО'],['position','Должность'],...(!u.id?[['login','Логин']]:[]),['password',u.id?'Новый пароль (для сброса)':'Пароль']];
+  return back('Пользователи','users')+'<h1>'+(!u.id?'Новый пользователь':'Изменить пользователя')+'</h1><form id="user-edit">'+fields.map(([name,label])=>'<div class="field"><label>'+label+'<input name="'+name+'" value="'+esc(u[name]||'')+'" '+(name==='password'?'type="password" minlength="8" autocomplete="new-password"':'')+' '+(name==='password'&&u.id?'':'required')+'></label></div>').join('')+'<label>Роль <select name="role">'+(account.role==='dev'?['staff','chief','dev']:['staff','chief']).map(r=>'<option '+(u.role===r?'selected':'')+'>'+r+'</option>').join('')+'</select></label><button class="btn pri wide">Сохранить</button></form>';
+}
+async function showUsers(){userList=await api('users');go('users')}
+document.addEventListener('change',e=>{if(hosted&&kitDraft&&['kit-name','kit-who'].includes(e.target.id))kitSave()});
+document.addEventListener('submit',async e=>{
+  if(e.target.id!=='user-edit')return;e.preventDefault();
+  const b=Object.fromEntries(new FormData(e.target));if(!b.password)delete b.password;
+  try{await api(editUser?'users/'+editUser.id:'users',b,editUser?'PATCH':'POST');await showUsers()}catch(err){toast(err.message)}
+});
+document.addEventListener('click',async e=>{
+  const action=e.target.closest('[data-account]')?.dataset.account;if(!action)return;
+  try{
+    if(action==='users')await showUsers();
+    if(action==='logout'){await api('logout',{});sessionStorage.removeItem('jt-account');location.reload()}
+    if(action==='telegram')location.assign((await api('telegram/link',{})).url);
+    if(action==='low'){st.low=true;go('list')}
+    if(action==='read'){await api('notifications/read',{through:notices[0]?.id});notices=await api('notifications');render()}
+    if(action==='add'||action.startsWith('edit-')){editUser=userList.find(u=>u.id===Number(action.split('-')[1]));go('userForm')}
+    if(action.startsWith('active-')){const u=userList.find(u=>u.id===Number(action.slice(7)));if(confirm('Изменить доступ для '+u.full_name+'?')){await api('users/'+u.id,{active:!u.active},'PATCH');await showUsers()}}
+  }catch(err){toast(err.message)}
+});
+
+const kitLabels={new:['Новая','n'],assembling:['Идёт сборка','p'],in_work:['Собрано, в работе','s'],returning:['Частичный возврат','p'],closed:['Закрыта','c']};
+const draftVersions=new Map();
+function persistDraft(d,status){
+  d.kit ||= crypto.randomUUID();d.who ??= account.full_name;
+  const id=d.kit;
+  for(const line of d.lines)line.lineKey ||= crypto.randomUUID();
+  const payload=structuredClone(d);
+  payload.lines.forEach(l=>{if(!l.free){const i=st.items[l.id];if(i){l.pn??=i.pn;l.name??=i.name;l.unit??=i.unit}}});
+  const save=async()=>{
+    const ref=st.db.collection('kits').doc(id);
+    const expected=draftVersions.get(id)||0;
+    const version=expected+1;
+    await st.db.runTransaction(async tx=>{
+      const old=(await tx.get(ref)).data();
+      if((old?.version||0)!==expected)throw Error('Заявку изменили на другом устройстве. Открой её заново');
+      const stage=status||((old?.status||'new')==='new'&&payload.lines.some(l=>l.done)?'assembling':old?.status||'new');
+      tx.set(ref,{...old,...payload,status:stage,version});
+    });
+    draftVersions.set(id,version);
+  };
+  const pending=draftQueue.then(save);
+  draftQueue=pending.catch(e=>toast(e.message));
+  return pending;
+}
+function sharedCards(card){
+  return Object.values(serverKits).sort((a,b)=>b.t_updated.localeCompare(a.t_updated)).map(k=>{
+    const [label,cls]=kitLabels[k.status];
+    return card('data-server-kit="'+esc(k.id)+'"',k.name,'Собрано '+k.done+' из '+k.total,label,cls);
+  }).join('');
+}
+document.addEventListener('click',e=>{
+  const id=e.target.closest('[data-server-kit]')?.dataset.serverKit;
+  if(!id)return;
+  const k=serverKits[id];draftVersions.set(id,k.version||0);
+  if(k.status==='closed')return go('kitReport',id);
+  if(['in_work','returning'].includes(k.status)){st.arg2={};return go('kitBack',id)}
+  kitDraft=structuredClone(k);if(k.rows&&!k.lines.length){need={title:k.name,rows:k.rows,kit:id};return go('needList')}
+  go('kitNew');
+});
+
+const sharedRequired=hosted || !!window.claude?.use || localStorage.getItem('jt-shared')==='1';
 function writable(){
+  if(hosted&&(!st.online||!navigator.onLine))throw Error("Нет связи, повтори");
   if(sharedRequired&&(!st.db||!st.online||!navigator.onLine))throw Error('Нет связи с общим складом. Повтори после подключения');
 }
 if(window.claude?.use)localStorage.setItem('jt-shared','1');
@@ -12233,11 +12412,12 @@ async function operation(action){
 function go(view,arg){if(pick&&(view!==st.view||arg!==st.arg)){pick=null;pickBar()}if(view==='box'&&(st.view!=='box'||st.arg!==arg)){boxTab='bags';boxQuery='';boxLog=null;boxLoad++}if(view==='list')resultLimit=50;if(view!=='item')st.justAdded=null;if(view!==st.view||arg!==st.arg)st.prev={view:st.view,arg:st.arg};st.view=view;st.arg=arg;render();window.scrollTo(0,0)}
 const tabOf=v=>({kitReport:'home',buyList:'home',needList:'home',kits:'home',kitNew:'home',kitBack:'home',home:'home',box:'home',item:'home',form:'home',list:'list',log:'log',labels:'labels'})[v];
 function render(){
+  if(hosted&&!account)return;
   tileObserver?.disconnect();
   $('#write-error').hidden=true;
   document.querySelectorAll('.bnav [data-nav]').forEach(b=>b.classList.toggle('on',b.dataset.nav===tabOf(st.view)));
   const ban=st.pending&&st.items[st.pending]?`<div class="banner"><span>Перемещаю «${esc(st.items[st.pending].name)}»: отсканируй QR нового лотка</span><button class="btn" data-cancel>Отмена</button></div>`:'';
-  const V={home,box,item,form,list,log,labels,excelTools,matches,countView,placement,stockForm,returnView,seqIssue,kits,kitNew,kitBack,needList,buyList,kitReport}[st.view]||home;
+  const V={profile,users,userForm,notifications,home,box,item,form,list,log,labels,excelTools,matches,countView,placement,stockForm,returnView,seqIssue,kits,kitNew,kitBack,needList,buyList,kitReport}[st.view]||home;
   $('#app').innerHTML=(st.view==='home'&&st.mode!=='Только на этом устройстве'?'<p class="note" role="status">'+esc(st.mode)+'</p>':'')+ban+V(st.arg);
   if(st.view==='excelTools')loadRule();
   if(st.view==='form')bindForm();
@@ -12249,7 +12429,7 @@ function render(){
   if(st.view==='kitBack')kitUsed();
   const nb=document.querySelector('[data-nav=labels]'),qn=Object.values(st.items).reduce((n,i)=>n+Number(!i.printed),0)+[...qbox].filter(k=>bins[k]).length;let s=nb.querySelector('.nb');
   if(qn){if(!s){s=document.createElement('span');s.className='nb';nb.append(s)}s.textContent=qn}else if(s)s.remove();
-  const bell=document.querySelector('[data-low-stock]'),lowN=Object.values(st.items).filter(isLow).length;let bb=bell?.querySelector('.nb');if(bell){if(lowN){if(!bb){bb=document.createElement('span');bb.className='nb bell-nb';bell.append(bb)}bb.textContent=lowN}else if(bb)bb.remove()}
+  const bell=document.querySelector('[data-low-stock]'),lowN=manager()?notices.filter(n=>!n.seen).length:Object.values(st.items).filter(isLow).length;let bb=bell?.querySelector('.nb');if(bell){if(lowN){if(!bb){bb=document.createElement('span');bb.className='nb bell-nb';bell.append(bb)}bb.textContent=lowN}else if(bb)bb.remove()}
   if(st.hl){const el=document.querySelector('.bin[data-box="'+st.hl+'"]');if(el){el.classList.add('hl');setTimeout(()=>el.scrollIntoView({block:'center',behavior:'smooth'}),80)}st.hl=null}
 }
 function seqIssue(a){const ids=(a?.ids||[]).filter(id=>st.items[id]);if(!ids.length)return back('Склад','home')+'<p class="empty">Список пуст</p>';
@@ -12266,7 +12446,7 @@ document.addEventListener('submit',e=>{if(e.target.id!=='seq-form')return;e.prev
 /* наборы на работу: взял из лотков → после работы вернул остаток → расход посчитан сам */
 const KD='jt-kit-draft';
 let kitDraft=null;try{const v=JSON.parse(localStorage.getItem(KD)||'null');if(v&&Array.isArray(v.lines))kitDraft=v}catch(e){}
-const kitSave=()=>{try{kitDraft?localStorage.setItem(KD,JSON.stringify(kitDraft)):localStorage.removeItem(KD);if(kitDraft?.kit)localStorage.setItem('jt-kit-rep-'+kitDraft.kit,JSON.stringify({name:kitDraft.name,who:kitDraft.who,lines:kitDraft.lines}))}catch(e){}};
+const kitSave=()=>{if(hosted){if(kitDraft&&(kitDraft.name||kitDraft.lines.length))persistDraft(kitDraft).catch(()=>{});return}try{kitDraft?localStorage.setItem(KD,JSON.stringify(kitDraft)):localStorage.removeItem(KD);if(kitDraft?.kit)localStorage.setItem('jt-kit-rep-'+kitDraft.kit,JSON.stringify({name:kitDraft.name,who:kitDraft.who,lines:kitDraft.lines}))}catch(e){}};
 const n3=x=>Math.round(x*1000)/1000;
 const kitStep=u=>fractional(u)?'0.001':'1';
 function kitLines(id){return st.log.filter(e=>e.act==='out'&&e.kit===id).reverse()}
@@ -12287,10 +12467,11 @@ function kits(){const list=openKits(),d=kitDraft,dl=d?.lines?.length||0,dd=d?.li
   if(dl&&d.lines.some(l=>!l.done))cards+=card('data-kit-new',d.name||'Без названия','Собрано '+dd+' из '+dl,dd?'Идёт сборка':'Новая',dd?'p':'n');
   cards+=list.filter(k=>!(dl&&d.kit===k.id&&d.lines.some(l=>!l.done))).map(k=>{let left=0;k.lines.forEach(e=>{const ii=issueInfo(e);if(ii&&ii.remaining)left++});
     return card('data-kit-open="'+esc(k.id)+'"',k.name,(k.who?esc(k.who)+' · ':'')+esc(fmtT(k.t))+' · вернуть '+left+' из '+k.lines.length,'В работе','s')}).join('');
+  if(hosted)cards=sharedCards(card)+list.filter(k=>!serverKits[k.id]).map(k=>card('data-kit-open="'+esc(k.id)+'"',k.name,esc(k.who),'В работе','s')).join('');
   return back('Склад','home')+'<h1>Заявки на набор</h1><p class="sub">Загрузи заявку из Excel или собери набор вручную.</p>'
   +'<div class="row2 kit-acts"><label class="btn pri jt-file">'+up+'Из Excel<input type="file" id="need-file" accept=".xlsx,.xls,.csv" hidden></label><button class="btn" data-kit-fresh>'+plus+'Вручную</button></div>'
   +'<div class="sec-t">Заявки</div>'+(cards||'<p class="empty">Заявок пока нет</p>')
-  +(()=>{const cl=st.log.filter(e=>e.act==='kit').slice(0,10);return cl.length?'<div class="sec-t">Закрытые · отчёт о потраченном</div>'+cl.map(e=>card('data-kit-report="'+esc(e.kitId)+'"',String(e.name||'').replace(/^Набор · /,''),esc(fmtT(e.t))+' · '+esc((e.used||[]).filter(u=>u.used>0).length)+' потрачено','Закрыта','c')).join(''):''})()}
+  +(()=>{const cl=st.log.filter(e=>e.act==='kit'&&!serverKits[e.kitId]).slice(0,10);return cl.length?'<div class="sec-t">Закрытые · отчёт о потраченном</div>'+cl.map(e=>card('data-kit-report="'+esc(e.kitId)+'"',String(e.name||'').replace(/^Набор · /,''),esc(fmtT(e.t))+' · '+esc((e.used||[]).filter(u=>u.used>0).length)+' потрачено','Закрыта','c')).join(''):''})()}
 function kitFound(){const d=kitDraft,q=String(d?.q||'').trim().toUpperCase();
   const tray=d?.tray&&bins[d.tray]?d.tray:null;
   const src=q?all().filter(i=>[i.pn,i.name,i.code,i.ext].some(v=>String(v||'').toUpperCase().includes(q))).slice(0,8):tray?all().filter(i=>i.loc===tray):[];
@@ -12351,12 +12532,12 @@ function kitTake(list){const d=kitDraft;if(!d)return;
   for(const j of jobs){const i=st.items[j.id];if(!validAmount(j.n,i.unit))return toast('Проверь количество: '+(i.pn||i.name));if(j.n>Number(i.qty))return toast('У '+(i.pn||i.name)+' есть только '+i.qty+' '+i.unit)}
   const kit=d.kit||(d.kit='kit-'+Date.now().toString(36));
   free.forEach(l=>Object.assign(l,{done:true,at:fmtT(now())}));
-  jobs.forEach(l=>{l.ref=l.ref||('iss-'+kit+'-'+l.id+'-'+Date.now().toString(36)+Math.random().toString(36).slice(2,5))});kitSave();
+  jobs.forEach(l=>{l.ref=l.ref||(hosted&&('iss-'+kit+'-'+(l.lineKey||=crypto.randomUUID())))||('iss-'+kit+'-'+l.id+'-'+Date.now().toString(36)+Math.random().toString(36).slice(2,5))});kitSave();
   if(!jobs.length)return kitKeepFilter();
-  operation(async()=>{for(const l of jobs){if(l.done)continue;const i=st.items[l.id];const {item}=await commitStock(l.id,{type:'qty',delta:-l.n,unit:i.unit,recipient:d.who,purpose:d.name,kit,kitName:d.name,ref:l.ref});st.items[l.id]=item;
+  operation(async()=>{if(hosted)await persistDraft(d);for(const l of jobs){if(l.done)continue;const i=st.items[l.id];const {item}=await commitStock(l.id,{type:'qty',delta:-l.n,unit:i.unit,recipient:d.who,purpose:d.name,kit,kitName:d.name,ref:l.ref});st.items[l.id]=item;
       Object.assign(l,{done:true,unit:i.unit,pn:i.pn||'',name:i.name,at:fmtT(now())});
       if(l.need!=null&&Number(l.n)<Number(l.need)){l.k=l.k||Math.random().toString(36).slice(2,8);const g=n3(l.need-l.n);d.lines.push({free:true,short:true,gap:l.k,pn:l.pn,name:l.name,n:g,need:g,of:l.of||l.need,unit:l.unit})}
-      kitSave()}
+      if(hosted)await persistDraft(d);else kitSave()}
     kitKeepFilter();if(jobs.length===1&&!free.length)toast('✓ '+(jobs[0].pn||jobs[0].name)+' · взял '+jobs[0].n+' '+jobs[0].unit+', списано со склада')})}
 function kitUntake(ix){const d=kitDraft,l=d?.lines[ix];if(!l?.done)return;
   if(l.free){l.done=false;kitSave();return kitKeepFilter()}
@@ -12368,6 +12549,7 @@ function kitUntake(ix){const d=kitDraft,l=d?.lines[ix];if(!l?.done)return;
   const rref=l.rref||(l.rref='ret-'+l.ref+'-'+Date.now().toString(36));kitSave();
   operation(async()=>{await saveReturn({n:ii.remaining,issueId:l.ref,target:l.id,ref:rref});Object.assign(l,{done:false,ref:null,rref:null,at:''});dropGap();kitSave();kitKeepFilter();toast('Галочка снята, вернул в пакет')})}
 function kitBack(id){const lines=kitLines(id),k=openKits().find(x=>x.id===id);
+  if(!lines.length&&serverKits[id])return back('Наборы','kits')+'<h1>'+esc(serverKits[id].name)+'</h1><p>Выдач со склада нет</p><form id="kit-ret"><button class="btn pri wide" data-close="1">Закрыть набор</button></form>';
   if(!lines.length)return back('Наборы','kits')+'<p class="empty">Набор не найден</p>';
   if(!k)return back('Наборы','kits')+'<p class="empty">Набор уже закрыт. Итог — в журнале.</p>';
   const a=st.arg2||(st.arg2={});
@@ -12380,7 +12562,7 @@ function kitBack(id){const lines=kitLines(id),k=openKits().find(x=>x.id===id);
 function kitUsed(){if(st.view!=='kitBack')return;kitLines(st.arg).forEach(e=>{const ii=issueInfo(e),el=document.querySelector('[data-kit-used="'+e.id+'"]');if(!ii||!el)return;const r=Number(st.arg2?.[e.id])||0,u=n3(ii.remaining-r);el.textContent=ii.remaining?(u>0?'Израсходовано '+n3(ii.issued-ii.returned-r)+' '+ii.unit:'Всё возвращается'):'';el.classList.toggle('z',u<=0)})}
 document.addEventListener('input',e=>{const t=e.target;
   if(t.id==='kit-q'&&kitDraft){kitDraft.q=t.value;$('#kit-found').innerHTML=kitFound();kitFilter('.kit-line',t.value);return}
-  if((t.id==='kit-name'||t.id==='kit-who')&&kitDraft){kitDraft[t.id==='kit-name'?'name':'who']=t.value;kitSave();return}
+  if((t.id==='kit-name'||t.id==='kit-who')&&kitDraft){kitDraft[t.id==='kit-name'?'name':'who']=t.value;if(!hosted)kitSave();return}
   if(t.classList?.contains('kit-n')&&kitDraft){const l=kitDraft.lines[t.dataset.ix];if(l&&!l.done){l.n=Number(t.value);kitSave()}return}
   if(t.id==='kit-f')return kitFilter('.kit-line',t.value);
   if(t.id==='kit-bf')return kitFilter('.kit-row',t.value);
@@ -12388,14 +12570,15 @@ document.addEventListener('input',e=>{const t=e.target;
 document.addEventListener('click',e=>{const t=e.target.closest('[data-kit-new],[data-kit-fresh],[data-kit-open],[data-kit-add],[data-kit-del],[data-kit-chk],[data-kit-done],[data-kit-more],[data-kit-clear],[data-kit-all],[data-close],[data-kits]');if(!t)return;const d=t.dataset;
   if(d.kits!==undefined)return go('kits');
   if(d.kitNew!==undefined)return go('kitNew');
-  if(d.kitFresh!==undefined){const nd=kitDraft?.lines?.filter(l=>!l.done).length||0;if(nd&&!confirm('Сейчас собирается «'+(kitDraft.name||'без названия')+'», не отмечено '+nd+'. Начать новый набор? Несобранное из текущего уберётся'))return;kitDraft={name:'',who:'',lines:[]};kitSave();return go('kitNew')}
+  if(d.kitFresh!==undefined){const nd=kitDraft?.lines?.filter(l=>!l.done).length||0;if(nd&&!confirm('Сейчас собирается «'+(kitDraft.name||'без названия')+'», не отмечено '+nd+'. Начать новый набор? Несобранное из текущего уберётся'))return;kitDraft={name:'',who:account?.full_name||'',lines:[]};kitSave();return go('kitNew')}
   if(d.kitOpen){st.arg2={};return go('kitBack',d.kitOpen)}
   if(d.kitChk!==undefined){const ix=Number(d.kitChk);return kitDraft?.lines[ix]?.done?kitUntake(ix):kitTake([ix])}
-  if(d.kitDone!==undefined){const nd=kitDraft?.lines.filter(l=>!l.done)||[];if(nd.length&&!confirm('Не отмечено '+nd.length+': '+nd.slice(0,5).map(l=>l.pn||l.name||st.items[l.id]?.pn||st.items[l.id]?.name).join(', ')+(nd.length>5?'…':'')+'. Всё равно готово?'))return;const k=kitDraft?.kit;kitDraft=null;kitSave();st.arg2={};return k?go('kitBack',k):go('kits')}
+  if(d.kitDone!==undefined){const nd=kitDraft?.lines.filter(l=>!l.done)||[];if(nd.length&&!confirm('Не отмечено '+nd.length+': '+nd.slice(0,5).map(l=>l.pn||l.name||st.items[l.id]?.pn||st.items[l.id]?.name).join(', ')+(nd.length>5?'…':'')+'. Всё равно готово?'))return;if(hosted&&kitDraft){const draft=kitDraft;return operation(async()=>{await persistDraft(draft,'in_work');kitDraft=null;st.arg2={};go('kitBack',draft.kit)})}const k=kitDraft?.kit;kitDraft=null;kitSave();st.arg2={};return k?go('kitBack',k):go('kits')}
+  if(d.kitMore&&serverKits[d.kitMore]){const k=serverKits[d.kitMore];draftVersions.set(k.id,k.version||0);kitDraft=structuredClone(k);return go('kitNew')}
   if(d.kitMore){const k=openKits().find(x=>x.id===d.kitMore);if(!k)return;if(kitDraft?.kit!==k.id){if(kitDraft?.lines?.some(l=>!l.done)&&!confirm('Есть несобранный набор. Заменить его?'))return;kitDraft={kit:k.id,name:k.name,who:k.who,lines:[]};kitSave()}return go('kitNew')}
   if(d.kitAdd){const d2=kitDraft;if(d2?.lines.some(l=>l.id===d.kitAdd&&!l.done))d2.lines=d2.lines.filter(l=>!(l.id===d.kitAdd&&!l.done));else{const m=kitAdd(d.kitAdd);if(!m.startsWith('✓'))toast(m)}kitSave();return render()}
   if(d.kitDel!==undefined){kitDraft.lines.splice(Number(d.kitDel),1);kitSave();return render()}
-  if(d.kitClear!==undefined){kitDraft=null;kitSave();return render()}
+  if(d.kitClear!==undefined){if(hosted&&kitDraft?.kit){const id=kitDraft.kit;return operation(async()=>{await draftQueue;if(serverKits[id]?.status!=='new')throw Error('Сборка уже началась');await st.db.runTransaction(async tx=>{const r=st.db.collection('kits').doc(id);if((await tx.get(r)).data()?.version!==draftVersions.get(id))throw Error('Заявка изменилась');tx.delete(r)});kitDraft=null;go('kits')})}kitDraft=null;kitSave();return render()}
   if(d.kitAll){const ii=issueInfo(st.log.find(x=>x.id===d.kitAll));const inp=document.querySelector('.kit-r[data-id="'+d.kitAll+'"]');if(ii&&inp){inp.value=ii.remaining;(st.arg2||(st.arg2={}))[d.kitAll]=ii.remaining;kitUsed()}return}
   if(d.close!==undefined)$('#kit-ret').dataset.close=d.close});
 document.addEventListener('submit',e=>{if(e.target.id!=='kit-form')return;e.preventDefault()});
@@ -12407,13 +12590,13 @@ document.addEventListener('submit',e=>{if(e.target.id!=='kit-ret')return;e.preve
   operation(async()=>{for(const j of jobs)await saveReturn({n:j.n,issueId:j.x.id,target:j.x.code,ref:'ret-'+stamp+'-'+j.x.id});
     if(!close){st.arg2={};render();return toast('Возврат записан. Набор остаётся в работе')}
     const used=kitLines(id).map(x=>{const ii=issueInfo(x);return {code:x.code,pn:x.pn||'',name:x.name,unit:ii.unit,taken:ii.issued,back:ii.returned,used:n3(ii.issued-ii.returned)}});
-    const k=lines[0],spent=used.filter(u=>u.used>0);
+    const k=lines[0]||{kitName:serverKits[id]?.name,recipient:serverKits[id]?.who},spent=used.filter(u=>u.used>0);
     await addLog({id:'kit-close-'+id,act:'kit',kitId:id,t:now(),name:'Набор · '+(k.kitName||k.purpose||''),recipient:k.recipient||'',purpose:k.purpose||'',used,note:spent.length?'Израсходовано: '+spent.map(u=>(u.pn||u.name)+' — '+u.used+' '+u.unit).join('; '):'Всё вернули, расхода нет'});
     st.arg2={};go('log');toast('Набор закрыт')})});
 /* список от начальника: Excel/CSV с нужными деталями → где что лежит, хватает ли, маршрут сбора, набор одним нажатием */
 const NK='jt-need';
 let need=null;try{const v=JSON.parse(localStorage.getItem(NK)||'null');if(v&&Array.isArray(v.rows))need=v}catch(e){}
-const needSave=()=>{try{need?localStorage.setItem(NK,JSON.stringify(need)):localStorage.removeItem(NK)}catch(e){}};
+const needSave=()=>{if(hosted)return;try{need?localStorage.setItem(NK,JSON.stringify(need)):localStorage.removeItem(NK)}catch(e){}};
 const normPN=v=>String(v||'').toUpperCase().replace(/[\s\-–—_.\/]/g,'');
 async function readNeed(file){
   let rows;if(/\.csv$/i.test(file.name)||file.type==='text/csv')rows=parseCSV((await file.text()).replace(/^﻿/,''));
@@ -12442,17 +12625,17 @@ function needList(){if(!need)return back('Наборы','kits')+'<p class="empty
   const miss=[...part,...none].map(x=>'<div class="nd-line nd-miss"><span><b>'+esc(x.r.pn||x.r.name)+'</b><small>'+esc(x.r.pn&&x.r.name?x.r.name+' · ':'')+'нужно '+x.r.n+(x.r.unit?' '+esc(x.r.unit):'')+'</small></span><em>'+(x.m.take.length?'есть '+x.m.have+', не хватает '+x.m.short:'нет на складе')+'</em></div>').join('');
   return back('Наборы','kits')+'<h1>'+esc(need.title)+'</h1><p class="sub">'+need.rows.length+' '+plural(need.rows.length,'позиция','позиции','позиций')+' в списке. Ниже — по порядку, к каким лоткам подойти и сколько взять.</p>'
   +'<div class="stats nd-stats"><div class="stat"><b>'+ok.length+'</b><span>хватает</span></div><div class="stat'+(part.length?' w':'')+'"><b>'+part.length+'</b><span>не хватает</span></div><div class="stat'+(none.length?' w':'')+'"><b>'+none.length+'</b><span>нет на складе</span></div></div>'
-  +(order.length?'<button class="btn pri wide kit-go" data-need-kit>'+kitIcon+'Собрать набор по списку</button><div class="sec-t">Маршрут сбора · '+order.length+' '+plural(order.length,'лоток','лотка','лотков')+'</div>'+route:'')
+  +(order.length||hosted?'<button class="btn pri wide kit-go" data-need-kit>'+kitIcon+'Собрать набор по списку</button><div class="sec-t">Маршрут сбора · '+order.length+' '+plural(order.length,'лоток','лотка','лотков')+'</div>'+route:'')
   +(miss.length?'<div class="sec-t">Нет или не хватает</div><div class="nd-stop">'+miss+'</div>':'')
   +'<button type="button" class="btn wide nd-clear" data-need-clear>Убрать список</button>'}
 document.addEventListener('change',e=>{if(e.target.id!=='need-file'||!e.target.files[0])return;const f=e.target.files[0];e.target.value='';
-  readNeed(f).then(v=>{need=v;needSave();go('needList')}).catch(err=>toast(err.message||'Не удалось прочитать таблицу'))});
+  readNeed(f).then(async v=>{if(hosted){const draft={name:v.title,who:account.full_name,rows:v.rows,lines:[]};await persistDraft(draft,'new');v.kit=draft.kit}need=v;needSave();go('needList')}).catch(err=>toast(err.message||'Не удалось прочитать таблицу'))});
 document.addEventListener('click',e=>{const t=e.target.closest('[data-need-kit],[data-need-clear],[data-need-open]');if(!t)return;const d=t.dataset;
   if(d.needOpen!==undefined)return go('needList');
   if(d.needClear!==undefined){need=null;needSave();return go('kits')}
   if(d.needKit!==undefined&&need){const lines=[],free=[];for(const r of need.rows){const m=needMatch(r);if(!m.take.length){free.push({free:true,pn:r.pn,name:r.name,n:r.n,need:r.n,unit:r.unit||'шт'});continue}if(m.short)free.push({free:true,pn:r.pn,name:r.name,n:m.short,need:m.short,of:r.n,unit:st.items[m.take[0].id]?.unit||r.unit||'шт',short:true});for(const x of m.take){const l=lines.find(y=>y.id===x.id);if(l){l.n=n3(Math.min(Number(st.items[x.id].qty),l.n+x.n));l.need=l.n}else lines.push({...x,need:x.n,...(m.short?{of:r.n}:{})})}}
     const ord=i=>{const b=bins[st.items[i.id]?.loc];return b?[b.rack||99,-(b.shelf||0),slotOf(b)]:[99,0,0]};lines.sort((a,b)=>{const x=ord(a),y=ord(b);return x[0]-y[0]||x[1]-y[1]||x[2]-y[2]});
-    kitDraft={name:need.title,who:kitDraft?.who||'',lines:[...lines,...free]};kitSave();go('kitNew');toast('В набор добавлено '+lines.length+' '+plural(lines.length,'позиция','позиции','позиций'))}});
+    kitDraft={...(need.kit?{kit:need.kit,rows:need.rows}:{}),name:need.title,who:kitDraft?.who||account?.full_name||'',lines:[...lines,...free]};kitSave();go('kitNew');toast('В набор добавлено '+lines.length+' '+plural(lines.length,'позиция','позиции','позиций'))}});
 function buyRows(){const d=kitDraft;return (d?.lines||[]).filter(l=>l.free).map(l=>({pn:l.pn||'',name:l.name||'',n:l.n,unit:l.unit||'шт',why:l.gap?'не добрали со склада':l.short?'на складе не хватает (надо '+l.of+')':'нет на складе',done:!!l.done}))}
 function buyList(){const d=kitDraft,r=buyRows();if(!d)return back('Набор','kitNew')+'<p class="empty">Набор не найден</p>';const left=r.filter(x=>!x.done);
   return back('Отчёт','kitReport:'+(kitDraft?.kit||'draft'))+'<h1>Докупить</h1><p class="sub">'+esc(d.name||'')+' · '+left.length+' из '+r.length+' ещё не докуплено</p>'
@@ -12467,7 +12650,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-buy-list],
     const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),'Докупить');
     saveFile('Dokupit-'+new Date().toISOString().slice(0,10)+'.xlsx',new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})).then(ok=>ok&&toast('Excel сохранён'))}});
 /* отчёт по набору: статус каждой позиции, Excel, текст */
-function repSrc(id){if(id==='draft'||kitDraft?.kit===id)return kitDraft;try{const v=JSON.parse(localStorage.getItem('jt-kit-rep-'+id)||'null');if(v)return v}catch(e){}
+function repSrc(id){if(id==='draft'||kitDraft?.kit===id)return kitDraft;if(serverKits[id])return serverKits[id];try{const v=hosted?null:JSON.parse(localStorage.getItem('jt-kit-rep-'+id)||'null');if(v)return v}catch(e){}
   const lines=kitLines(id);if(!lines.length)return null;return {name:lines[0].kitName||lines[0].purpose||'Набор',who:lines[0].recipient||'',lines:lines.map(e=>({id:e.code,n:e.issued,done:true,ref:e.id,pn:e.pn,name:e.name,unit:e.unit,at:fmtT(e.t)}))}}
 function repRows(id){const d=repSrc(id);if(!d)return null;const kid=d.kit||id,closed=st.log.some(e=>e.act==='kit'&&e.kitId===kid);
   const rows=d.lines.map(l=>{const i=l.free?null:st.items[l.id],e=l.ref&&st.log.find(x=>x.id===l.ref),ii=e&&issueInfo(e),u=l.unit||i?.unit||'шт';
@@ -12559,7 +12742,7 @@ document.addEventListener('input',event=>{
   }
   document.getElementById('detached-empty').hidden=matches>0;
 });
-document.querySelector('[data-low-stock]').addEventListener('click',()=>{st.low=true;st.q='';go('list')});
+document.querySelector('[data-low-stock]').addEventListener('click',()=>{if(manager())return go('notifications');st.low=true;st.q='';go('list')});
 function home(){
   const a=Object.values(st.items),counts=new Map(),racks=new Map([[1,new Map()]]),detached=[];
   let low=0,boxes=0;
@@ -12763,7 +12946,7 @@ function log(){const src=archive||st.log.slice(0,300);
   <button class="lg2-arch" data-issue-archive>${archive?'← Последние операции':'Все списания за всё время ›'}</button>
   ${rows.length?[...days].map(([d,list])=>`<div class="lg2-day">${esc(d)}</div><div class="lg2-card">${list.map(e=>{const k=K[e.act]||['Операция','ed','M12 12h.01'],it=st.items[e.code],pn=it&&it.pn,place=e.act==='kit'?'':bins[e.loc]?boxShort(e.loc):(e.place||legacyPlace(e.loc)||''),ii=issueInfo(e);
     return `<div class="lg2-row"><span class="lg2-ic k-${k[1]}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="${k[2]}"/></svg></span><div class="lg2-tx"><div class="lg2-h"><b>${esc(pn||e.name)}</b><span class="lg2-tm">${esc(new Date(e.t).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}))}</span></div><div class="lg2-s">${pn?esc(e.name):esc(k[0])}</div>${e.note?`<div class="lg2-n">${esc(e.note)}</div>`:''}${place?`<div class="lg2-p">${esc(place)}</div>`:''}${ii&&e.id?(ii.remaining?'<button class="btn lg2-ret" data-return-issue="'+esc(e.id)+'">Вернуть · доступно '+ii.remaining+' '+esc(ii.unit)+'</button>':'<small class="lg2-ok">Возвращено полностью</small>'):''}</div></div>`}).join('')}</div>`).join(''):'<div class="empty">'+(logF==='all'?'Журнал пуст. Здесь появится каждая операция.':'Таких операций пока нет')+'</div>'}
-  <details class="lg2-exp"><summary>Выгрузка и резервная копия<span aria-hidden="true">›</span></summary><div class="box jt-data"><h3>Выгрузка и резервная копия</h3><div class="jt-dates"><label>С <input id="export-from" type="date"></label><label>По <input id="export-to" type="date"></label></div><button class="btn wide" data-xls>Скачать журнал в Excel</button><button class="btn wide" data-backup>Сохранить резервную копию склада</button><label class="btn wide jt-file">Загрузить позиции из Excel или CSV<input type="file" id="import-sheet" accept=".csv,.xlsx,.xls,text/csv" hidden></label><small class="note">Столбцы: Стеллаж, Полка, Лоток, Компонент (P/N), Наименование, Количество, Ед. Позиции добавятся к имеющимся; совпадение P/N в том же лотке увеличит количество.</small>${!sharedRequired&&!st.db?'<label class="btn wide jt-file">Восстановить склад из копии<input type="file" id="restore-stock" accept=".json" hidden></label><small class="note">Восстановление — только в пустой склад на этом устройстве</small><button class="btn wide red" data-wipe>Очистить склад</button><small class="note">Перед очисткой сохранится резервная копия. Лотки и QR-коды не меняются.</small>':''}</div></details>`}
+  <details class="lg2-exp"><summary>Выгрузка и резервная копия<span aria-hidden="true">›</span></summary><div class="box jt-data"><h3>Выгрузка и резервная копия</h3><div class="jt-dates"><label>С <input id="export-from" type="date"></label><label>По <input id="export-to" type="date"></label></div><button class="btn wide" data-xls>Скачать журнал в Excel</button><button class="btn wide" data-backup>Сохранить резервную копию склада</button><label class="btn wide jt-file">Загрузить позиции из Excel или CSV<input type="file" id="import-sheet" accept=".csv,.xlsx,.xls,text/csv" hidden></label><small class="note">Столбцы: Стеллаж, Полка, Лоток, Компонент (P/N), Наименование, Количество, Ед. Позиции добавятся к имеющимся; совпадение P/N в том же лотке увеличит количество.</small>${manager()?'<label class="btn wide jt-file">Восстановить склад из копии<input type="file" id="restore-stock" accept=".json" hidden></label>':''}${!sharedRequired&&!st.db?'<label class="btn wide jt-file">Восстановить склад из копии<input type="file" id="restore-stock" accept=".json" hidden></label><small class="note">Восстановление — только в пустой склад на этом устройстве</small><button class="btn wide red" data-wipe>Очистить склад</button><small class="note">Перед очисткой сохранится резервная копия. Лотки и QR-коды не меняются.</small>':''}</div></details>`}
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-logf]');if(!b)return;logF=b.dataset.logf;const m=document.querySelector('main')||document.body;render()});
 const gallery={kind:'bags',query:'',onlyNew:false,choosing:false,chosen:new Set()};
 let preview=null;
@@ -13288,8 +13471,18 @@ function validateBackup(v){
   if(v.queue.some(k=>!Object.hasOwn(v.bins,k))||v.stock.log.some(e=>!plain(e)||typeof e.t!=='string'))throw Error('Некорректный журнал или очередь');
 }
 async function restoreBackup(file){
-  if(sharedRequired||st.db)throw Error('Восстановление доступно в пустой локальной базе');
+  if((sharedRequired||st.db)&&!manager())throw Error('Восстановление доступно руководству');
   const data=JSON.parse(await file.text());validateBackup(data);
+  if(hosted){
+    fixCodes(data.bins);
+    const writes=[],put=(col,id,data)=>writes.push({col,id,data});
+    for(const [id,v] of Object.entries(data.stock.items))put('items',id,v);
+    for(const [id,v] of Object.entries(data.bins))put('bins',id,v);
+    for(const [key,v] of Object.entries(data.purchaseRules||{}))put('purchaseRules',encodeURIComponent(key),v);
+    data.stock.log.forEach((v,i)=>put('log',v.id||'legacy-'+(data.stock.log.length-i)+'-'+v.t,v));
+    put('meta','packageSequence',{last:data.stock.sequence});put('meta','queue',{boxes:data.queue});put('meta','binLayout',{entries:data.bins});
+    await st.db.commit({restore:true,writes});go('home');toast('Склад восстановлен');return;
+  }
   await navigator.locks.request(LS,()=>navigator.locks.request('jt-bins',()=>{
     const old=readStock(),keys=[LS,'jt-bins','jt-qbox',ruleStore];
     if(Object.keys(rules).length||old.sequence||Object.keys(old.items).length||old.log.length||Object.keys(JSON.parse(localStorage.getItem('jt-bins')||'{}')).length||qbox.size)throw Error('Восстановление доступно только в пустой склад');
@@ -13431,21 +13624,24 @@ async function xls(entire=false){
 }
 
 /* запуск */
-render();
-(async()=>{const C=window.claude;if(!C||!C.use){if(sharedRequired){st.mode='Нет связи с общим складом';render()}return}
+(async()=>{if(hosted){
+  if(!await connectAccount())return;
+  st.items={};st.log=[];bins=initialBins();qbox=new Set();rules={};kitDraft=null;need=null;
+}render();const C=window.claude;if(!C||!C.use){if(sharedRequired){st.mode='Нет связи с общим складом';render()}return}
   C.use('downloads').then(d=>{st.dl=d}).catch(()=>{});
   st.connecting=true;st.mode='Подключение к общей базе…';render();
   let db=null;try{db=await C.use('db')}catch(e){}
   st.connecting=false;if(!db){st.mode='Нет связи с общим складом';render();return}st.db=db;st.mode='Подключаюсь к общей базе…';
   const tm=setTimeout(()=>{st.mode='Общая база пока недоступна — данные могут быть устаревшими.';if(['labels','home'].includes(st.view))render()},10000);
   const safeRender=()=>{if(!['form','stockForm','returnView'].includes(st.view)&&!document.querySelector('.bin-tools[open]')&&!(document.activeElement&&document.activeElement.tagName==='INPUT'))render()};
+  if(hosted)db.collection('kits').onSnapshot(s=>{serverKits=Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));if(st.view==='kits')safeRender()});
   db.collection('purchaseRules').onSnapshot({includeMetadataChanges:true},snap=>{rules=Object.fromEntries(snap.docs.map(d=>{const r=d.data();return [keyFor(r.pn,r.unit),r]}));ruleReady=!snap.metadata.fromCache;if(st.view==='excelTools'&&document.activeElement?.tagName!=='INPUT')render()},()=>{ruleReady=false;toast('Не удалось загрузить нормы закупки')});
   db.collection('bins').onSnapshot(s=>{bins=initialBins();s.docs.forEach(doc=>{bins[doc.id]=doc.data()});st.sheets=[];safeRender()},()=>toast('Не удалось загрузить размещение лотков'));
   db.doc('meta/queue').onSnapshot(s=>{qbox=new Set(s.exists?((s.data()||{}).boxes||[]):[]);safeRender()},()=>{});
   db.collection('items').onSnapshot({includeMetadataChanges:true},s=>{const o={};s.docs.forEach(d=>{o[d.id]={...d.data(),id:d.id}});st.items=o;
-    st.online=!s.metadata.fromCache;if(!st.online)st.mode='Нет связи с общим складом';if(st.online){clearTimeout(tm);st.mode=typeof db.runTransaction==='function'?'Общий склад':'Общий склад · только просмотр (база без транзакций)'}safeRender()},
+    st.online=!s.metadata.fromCache;if(!st.online)st.mode='Нет связи с сервером';if(st.online){clearTimeout(tm);st.mode=typeof db.runTransaction==='function'?'Общий склад':'Общий склад · только просмотр (база без транзакций)'}safeRender()},
     ()=>{clearTimeout(tm);st.online=false;st.mode='Общая база недоступна.';safeRender()});
-  db.collection('log').orderBy('t','desc').limit(300).onSnapshot(s=>{st.log=s.docs.map(d=>({...d.data(),id:d.id}));if(st.view==='log')render()},()=>{});
+  (hosted?db.collection('log').orderBy('t','desc'):db.collection('log').orderBy('t','desc').limit(300)).onSnapshot(s=>{st.log=s.docs.map(d=>({...d.data(),id:d.id}));if(st.view==='log')render()},()=>{});
 })();
 /* плавность и свайпы в стиле G-Wings */
 (function(){var order=['home','list','log','labels'],app=document.getElementById('app');if(!app||typeof go!=='function')return;
@@ -13522,5 +13718,6 @@ body:has(#jt-pick) #app{padding-bottom:84px}
 .lg2-exp[open] summary span{transform:rotate(90deg)}
 .lg2-exp .box.jt-data{border:0;padding:0 0 16px;margin:0;background:none}
 .lg2-exp .box.jt-data h3{display:none}
+.auth-only .bnav,.auth-only .top button{display:none}.auth-only #app{max-width:420px;padding-top:10vh}
 </style></body>
 </html>

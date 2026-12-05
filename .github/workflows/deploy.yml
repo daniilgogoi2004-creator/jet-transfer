@@ -1,0 +1,26 @@
+name: Deploy warehouse
+on:
+  push:
+    branches: [main]
+permissions: {}
+concurrency:
+  group: warehouse-deployment
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Update warehouse
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+        run: |
+          set -eu
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy
+          chmod 600 ~/.ssh/deploy
+          # First line is user@host; subsequent lines pin the server host key.
+          target=$(printf '%s\n' "$SSH_HOST" | head -1)
+          printf '%s\n' "$SSH_HOST" | tail -n +2 > ~/.ssh/known_hosts
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -i ~/.ssh/deploy -- "$target" /opt/jet-transfer/deploy/update.sh

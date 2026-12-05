@@ -1,0 +1,5 @@
+[Unit]
+Description=Backup Jet Transfer SQLite
+[Service]
+Type=oneshot
+ExecStart=/opt/jet-transfer/deploy/backup.sh
