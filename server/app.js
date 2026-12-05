@@ -4,7 +4,7 @@ const bcrypt=require('bcrypt');
 const crypto=require('node:crypto');
 const path=require('node:path');
 const fs=require('node:fs');
-const {db,current,transact,fail,actor}=require('./store');
+const {db,current,transact,fail,actor,setPhoto}=require('./store');
 const {startBot}=require('./telegram');
 const app=express(), root=path.resolve(__dirname,'..');
 const token=()=>crypto.randomBytes(32).toString('base64url');
@@ -51,6 +51,20 @@ app.post('/api/logout',(req,res)=>{
   res.clearCookie('jt',cookie).json({ok:true});
 });
 const waiting=new Set();
+app.get('/api/packages/:id/photo',(req,res)=>{
+  const photo=db.prepare('SELECT jpeg FROM package_photos WHERE id=?').get(req.params.id);
+  if(!photo) fail(404,'Фото не найдено');
+  res.set('X-Content-Type-Options','nosniff').type('image/jpeg').send(photo.jpeg);
+});
+app.put('/api/packages/:id/photo',(req,res)=>{
+  const {image,expected}=req.body;
+  if(typeof image!=='string'||image.length>409600||!Number.isSafeInteger(expected)) fail(400,'Некорректное фото');
+  const jpeg=Buffer.from(image,'base64');
+  if(jpeg.length<4||jpeg.readUInt16BE(0)!==0xffd8||jpeg.readUInt16BE(jpeg.length-2)!==0xffd9) fail(400,'Нужен снимок JPEG');
+  setPhoto.immediate(req.params.id,jpeg,expected);
+  for(const send of waiting) send();
+  res.json({ok:true});
+});
 app.get('/api/sync',(req,res)=>{
   const since=Number(req.query.since||0);
   if(!Number.isSafeInteger(since)||since<0) fail(400,'Некорректная ревизия');

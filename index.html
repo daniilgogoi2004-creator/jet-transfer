@@ -12878,6 +12878,37 @@ function box(l){const b=bins[l];if(!b)return home();const its=all().filter(i=>i.
   <div class="jt-box-tabs">${[['bags','Пакеты ('+its.length+')'],['history','История'],['info','Инфо']].map(([k,label])=>`<button class="btn" data-boxtab="${k}" aria-pressed="${boxTab===k}">${label}</button>`).join('')}</div>
   ${boxTab==='history'?boxEvents(l):boxTab==='info'?`<div class="box"><b>${esc(addr(b))}</b><p>${esc(addrLong(b))}</p><p>${b.rack?'На стеллаже':'Вне стеллажа'}</p></div>`:`<div class="box-section-title"><h2>Содержимое</h2><span>${its.length} ${plural(its.length,'пакет','пакета','пакетов')}${its.length&&!pick?' <button type="button" class="linkbtn" data-pick>· Выбрать несколько</button>':''}</span></div><label class="search"><input id="box-query" type="search" placeholder="Поиск в этом лотке" aria-label="Поиск в этом лотке" value="${esc(boxQuery)}"></label><div id="box-items">${boxRows(l)}</div>`}
   ${boxActions(b)}`}
+async function packageJpeg(file){
+  const image=new Image(),url=URL.createObjectURL(file);
+  try{
+    image.src=url;await image.decode();
+    const canvas=document.createElement('canvas');
+    const scale=Math.min(1,1600/Math.max(image.width,image.height));
+    canvas.width=Math.max(1,Math.round(image.width*scale));
+    canvas.height=Math.max(1,Math.round(image.height*scale));
+    for(;;){
+      const ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.drawImage(image,0,0,canvas.width,canvas.height);
+      const data=canvas.toDataURL('image/jpeg',0.84).split(',')[1];
+      if(data.length<=409600)return data;
+      canvas.width=Math.max(1,Math.round(canvas.width*.8));canvas.height=Math.max(1,Math.round(canvas.height*.8));
+    }
+  }finally{URL.revokeObjectURL(url)}
+}
+document.addEventListener('change',async e=>{
+  const input=e.target;if(!input.matches('[data-package-photo]')||!input.files.length)return;
+  const id=input.dataset.packagePhoto,expected=Number(input.dataset.version),file=input.files[0];input.value='';
+  try{
+    writable();const image=await packageJpeg(file);
+    await api('packages/'+encodeURIComponent(id)+'/photo',{image,expected},'PUT');
+    await st.db.collection('items').doc(id).get({source:'server'});toast('Фото пакета сохранено');
+  }catch(err){toast(err.message||'Не удалось сохранить фото')}
+});
+function packagePhoto(i){
+  if(!hosted)return '';
+  const src='/api/packages/'+encodeURIComponent(i.id)+'/photo?v='+Number(i.photoVersion||0);
+  return '<section class="box">'+(i.photoVersion?'<img style="display:block;width:100%;max-height:420px;object-fit:contain" src="'+esc(src)+'" alt="Фото пакета '+esc(i.code)+'">':'')+'<label class="btn wide jt-file">'+(i.photoVersion?'Заменить фото пакета':'Добавить фото пакета')+'<input type="file" accept="image/*" hidden data-package-photo="'+esc(i.id)+'" data-version="'+Number(i.photoVersion||0)+'"></label></section>';
+}
 function item(id){const i=st.items[id];if(!i)return home();
   let mv='';if(st.pending===id){mv='<button class="btn pri wide" data-scan-target>Сканировать QR лотка</button><p class="note">Или выбери лоток вручную</p><div class="mini">';for(const b of everyBin()){mv+=`<button class="btn" data-to="${b.key}">${locName(b.key)}</button>`;}mv+='</div>'}
   const just=st.justAdded===id?`<div class="qcard just"><b>Пакет принят</b><p class="note" style="margin:4px 0 0">Этикетка уже в очереди печати. Распечатать сейчас или оставить в очереди?</p><div class="row2" style="margin-top:14px"><button class="btn pri" data-printnow="${esc(id)}">Распечатать сейчас</button><button class="btn" data-keepq>Оставить в очереди</button></div></div>`:'';
@@ -12889,7 +12920,7 @@ function item(id){const i=st.items[id];if(!i)return home();
     <button class="btn" data-mv="${esc(id)}">${actionIcon('M5 12h14 M14 7l5 5-5 5')}<span>${i.loc?'Переместить':'Положить в лоток'}</span><i>›</i></button>
     <button class="btn" data-itemlabel="${esc(id)}">${actionIcon('M4 5h16v14H4z M7 8h6 M7 12h4')}<span>Этикетка пакета</span><i>›</i></button>
     <button class="btn" data-edit="${esc(id)}">${actionIcon('M4 20h4l11-11-4-4L4 16z M13 7l4 4')}<span>Изменить карточку</span><i>›</i></button>
-  </div>${mv}`}
+  </div>${packagePhoto(i)}${mv}`}
 function form(a){const it=a&&a.id?st.items[a.id]:null,e=it||{name:'',pn:'',qty:'',unit:'шт',min:'',loc:(a&&a.loc)||'',ext:(a&&a.ext)||''};
   const gr=new Map();for(const b of everyBin().sort((a,c)=>(a.rack||999)-(c.rack||999)||(a.shelf||0)-(c.shelf||0)||slotOf(a)-slotOf(c))){const g=b.rack?place(b):'Вне стеллажа';if(!gr.has(g))gr.set(g,[]);gr.get(g).push(b)}
   const opts=[...gr].map(([g,list])=>`<optgroup label="${esc(g)}">${list.map(b=>`<option value="${b.key}"${b.key===e.loc?' selected':''}>${b.rack?'Лоток '+slotOf(b)+'  ·  '+esc(addr(b)):'Лоток без места'}</option>`).join('')}</optgroup>`);

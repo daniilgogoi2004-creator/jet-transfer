@@ -6,6 +6,7 @@ db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
 db.exec(`
 CREATE TABLE IF NOT EXISTS docs(col TEXT,id TEXT,data TEXT,rev INTEGER NOT NULL,PRIMARY KEY(col,id));
+CREATE TABLE IF NOT EXISTS package_photos(id TEXT PRIMARY KEY, jpeg BLOB NOT NULL);
 CREATE INDEX IF NOT EXISTS changes ON docs(rev);
 CREATE TABLE IF NOT EXISTS meta_rev(id INTEGER PRIMARY KEY CHECK(id=1),rev INTEGER NOT NULL);
 INSERT OR IGNORE INTO meta_rev VALUES(1,0);
@@ -96,8 +97,20 @@ const transact=db.transaction(({reads=[],writes=[],adds=[],restore=false},user)=
         if(kit && data.act==='return' && kit.status==='in_work') writeKit(kitId,{...kit,status:'returning'},user,kit);
       }
     }
+    if(col==='items'){
+      if(!data) db.prepare('DELETE FROM package_photos WHERE id=?').run(id);
+      else if(old?.photoVersion) data.photoVersion=old.photoVersion;
+      else delete data.photoVersion;
+    }
     save(col,id,data);
   }
   return {rev:current(),ids};
 });
-module.exports={db,current,transact,fail,actor};
+const setPhoto=db.transaction((id,jpeg,expected)=>{
+  const item=value('items',id);
+  if(!item) fail(404,'Пакет не найден');
+  if((item.photoVersion||0)!==expected) fail(409,'Фото уже изменилось. Открой карточку снова');
+  db.prepare('INSERT OR REPLACE INTO package_photos VALUES(?,?)').run(id,jpeg);
+  save('items',id,{...item,photoVersion:current()+1});
+});
+module.exports={db,current,transact,fail,actor,setPhoto};
