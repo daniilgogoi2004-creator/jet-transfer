@@ -87,8 +87,11 @@ const assignKit=db.transaction((id,action,user,targetLogin)=>{
   if(action==='join'||action==='leave'){
     if(action==='join'&&!owner) fail(409,'Сначала назначьте ответственного');
     const participants=(k.participants||[]).filter(p=>p.login!==fresh.login);
+    const was=(k.participants||[]).some(p=>p.login===fresh.login);
+    if(action==='join'&&owner===fresh.login) return k;
+    if(was===(action==='join')) return k;
     if(action==='join') participants.push(actor(fresh));
-    const updated={...k,participants,t_updated:now()};
+    const updated={...k,participants,t_updated:now(),assignment_history:[...(k.assignment_history||[]),{t:now(),by:actor(fresh),from:k.assembler||null,to:k.assembler||null,action}]};
     save('kits',id,updated);
     return updated;
   }
