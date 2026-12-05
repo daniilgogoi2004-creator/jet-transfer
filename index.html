@@ -12241,10 +12241,31 @@ function persistDraft(d,status){
   draftQueue=pending.catch(e=>toast(e.message));
   return pending;
 }
+function assignmentPanel(k){
+  if(!hosted||!k?.id||!['new','assembling'].includes(k.status))return '';
+  const mine=k.assembler?.login===account?.login,manager=['chief','dev'].includes(account?.role),joined=(k.participants||[]).some(p=>p.login===account?.login);
+  const btn=(action,label)=>'<button type="button" class="btn" data-assignment="'+action+'" data-assignment-id="'+esc(k.id)+'">'+label+'</button>';
+  return '<div class="box"><p class="note">Ответственный: '+esc(k.assembler?.full_name||'Не назначен')+'</p>'+((k.participants||[]).length?'<p class="note">Участники: '+esc(k.participants.map(p=>p.full_name).join(', '))+'</p>':'')+'<div class="row2">'+(!k.assembler?btn('take','Взять в работу'):!mine?btn(joined?'leave':'join',joined?'Выйти':'Присоединиться'):'')+((mine||manager)?btn('assign','Назначить')+(k.assembler?btn('release','Освободить'):''):'')+'</div></div>';
+}
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-assignment]');if(!b)return;
+  b.disabled=true;
+  try{
+    const action=b.dataset.assignment,id=b.dataset.assignmentId;
+    let targetLogin;
+    if(action==='assign'){
+      const users=await api('assignees');
+      const n=prompt(users.map((u,i)=>(i+1)+'. '+u.full_name).join('\n')+'\nВведите номер сотрудника');
+      if(n===null)return;
+      targetLogin=users[Number(n)-1]?.login;if(!targetLogin)throw Error('Сотрудник не выбран');
+    }
+    await api('kits/'+encodeURIComponent(id)+'/assignment',{action,targetLogin});
+  }catch(err){alert(err.message)}finally{b.disabled=false}
+});
 function sharedCards(card){
   return Object.values(serverKits).sort((a,b)=>b.t_updated.localeCompare(a.t_updated)).map(k=>{
     const [label,cls]=kitLabels[k.status];
-    return card('data-server-kit="'+esc(k.id)+'"',k.name,'Собрано '+k.done+' из '+k.total,label,cls);
+    return card('data-server-kit="'+esc(k.id)+'"',k.name,'Собрано '+k.done+' из '+k.total,label,cls)+assignmentPanel(k);
   }).join('');
 }
 document.addEventListener('click',e=>{
