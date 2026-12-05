@@ -12825,17 +12825,17 @@ function aircraftRows(log){
   }
   return {boards,unresolved};
 }
-function aircraft(){
-  const {boards,unresolved}=aircraftRows(aircraftHistory||st.log);
-  const totals=rows=>{
+function aircraftTotals(rows){
     const m=new Map();
     for(const r of rows){if(!(r.used>0))continue;const key=JSON.stringify([String(r.e.pn||r.e.code||r.e.name).trim().toUpperCase(),r.info.unit]);const x=m.get(key)||{pn:r.e.pn||r.e.code||r.e.name,name:r.e.name,unit:r.info.unit,milli:0};x.milli+=Math.round(r.used*1000);m.set(key,x)}
     return [...m.values()].sort((a,b)=>String(a.pn).localeCompare(String(b.pn)));
-  };
-  const summary=rows=>{const t=totals(rows);return '<h3>Израсходованные запчасти</h3>'+(t.length?t.map(x=>'<div class="crm-row"><span><b>'+esc(x.pn)+'</b><small>'+esc(x.name||'')+'</small></span><em>'+esc(x.milli/1000)+' '+esc(x.unit)+'</em></div>').join(''):'<p class="note">Подтверждённого расхода пока нет</p>')};
+}
+function aircraft(){
+  const {boards,unresolved}=aircraftRows(aircraftHistory||st.log);
+  const summary=rows=>{const t=aircraftTotals(rows);return '<h3>Израсходованные запчасти</h3>'+(t.length?t.map(x=>'<div class="crm-row"><span><b>'+esc(x.pn)+'</b><small>'+esc(x.name||'')+'</small></span><em>'+esc(x.milli/1000)+' '+esc(x.unit)+'</em></div>').join(''):'<p class="note">Подтверждённого расхода пока нет</p>')};
   const line=r=>'<div class="crm-row"><span><b>'+esc(r.e.pn||r.e.name||r.e.code||'')+'</b><small>'+esc(r.e.name||'')+' · '+esc(r.e.recipient||'')+' · '+esc(fmtT(r.e.t))+'</small><small>Выдано '+esc(r.info.issued)+' · Возвращено '+esc(r.info.returned)+' '+esc(r.info.unit)+'</small><small>Израсходовано: '+(r.used===null?'не подтверждено':esc(r.used)+' '+esc(r.info.unit))+' · Не закрыто: '+esc(r.used===null?r.info.remaining:0)+' '+esc(r.info.unit)+'</small></span></div>';
   return back('Обзор','overview')+'<h1>Воздушные суда</h1><p class="sub">Выдача, возврат и расход по журналу склада</p><button class="btn wide" data-aircraft-history '+(aircraftLoading?'disabled':'')+'>'+(aircraftLoading?'Загрузка…':'Загрузить полную историю')+'</button><p class="note">'+esc(aircraftError||(aircraftHistory?'Полная история на момент загрузки':'Показан текущий журнал; для полного отчёта загрузите историю'))+'</p>'+
-  [...boards].sort(([a],[b])=>a.localeCompare(b)).map(([board,rows])=>'<section class="crm-panel"><h2>'+esc(board)+'</h2><p class="note">'+rows.length+' операций выдачи</p>'+summary(rows)+'<details><summary>История выдачи и возврата</summary>'+rows.map(line).join('')+'</details></section>').join('')+
+  [...boards].sort(([a],[b])=>a.localeCompare(b)).map(([board,rows])=>'<section class="crm-panel"><h2>'+esc(board)+'</h2><p class="note">'+rows.length+' операций выдачи</p>'+summary(rows)+'<button class="btn wide" data-aircraft-export="'+esc(board)+'">Скачать Excel по борту</button><details><summary>История выдачи и возврата</summary>'+rows.map(line).join('')+'</details></section>').join('')+
   (unresolved.length?'<details class="crm-panel"><summary>Без однозначной привязки к борту · '+unresolved.length+'</summary><p class="note">Выдачи без номера борта или сразу на несколько бортов не распределяются автоматически.</p>'+unresolved.map(line).join('')+'</details>':'')+
   (!boards.size?'<p class="empty">Нет выдач с однозначным номером борта.</p>':'');
 }
@@ -12844,6 +12844,20 @@ document.addEventListener('click',async e=>{
   aircraftLoading=true;aircraftError='';render();
   try{aircraftHistory=await fullHistory()}catch(err){aircraftError='Не удалось загрузить историю: '+err.message}
   finally{aircraftLoading=false;if(st.view==='aircraft')render()}
+});
+document.addEventListener('click',async e=>{
+  const btn=e.target.closest('[data-aircraft-export]');if(!btn)return;
+  if(!window.XLSX?.utils)return toast('Excel недоступен');
+  btn.disabled=true;
+  try{
+    const board=btn.dataset.aircraftExport,log=await fullHistory(),rows=aircraftRows(log).boards.get(board)||[];
+    const totals=aircraftTotals(rows).map(x=>({'P/N':x.pn,'Наименование':x.name||'','Израсходовано':x.milli/1000,'Ед.':x.unit}));
+    const history=rows.map(r=>({'P/N':r.e.pn||r.e.code||'','Наименование':r.e.name||'','Выдано':r.info.issued,'Возвращено':r.info.returned,'Израсходовано':r.used===null?'Не подтверждено':r.used,'Ед.':r.info.unit,'Получатель':r.e.recipient||'','Дата':r.e.t||''}));
+    const wb=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(totals,{header:['P/N','Наименование','Израсходовано','Ед.']}),'Расход');
+    XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(history,{header:['P/N','Наименование','Выдано','Возвращено','Израсходовано','Ед.','Получатель','Дата']}),'История');
+    const ok=await saveFile(board+'-parts-'+new Date().toISOString().slice(0,10)+'.xlsx',new Blob([XLSX.write(wb,{bookType:'xlsx',type:'array'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));if(ok)toast('Excel сохранён');
+  }catch(err){toast('Отчёт не создан: '+err.message)}finally{btn.disabled=false}
 });
 function home(){
   const a=Object.values(st.items),counts=new Map(),racks=new Map([[1,new Map()]]),detached=[];
