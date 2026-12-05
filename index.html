@@ -13530,7 +13530,7 @@ async function restoreBackup(file){
     const x=data.extra&&typeof data.extra==='object'?data.extra:{},log=data.stock.log,kitOk=v=>v&&Array.isArray(v.lines);
     const kitStatus=id=>log.some(e=>e.act==='kit'&&e.kitId===id)?'closed':log.some(e=>e.kit===id&&e.act!=='kit')?'in_work':null;
     for(const [id,v] of Object.entries(x.kitReports||{}))if(/^[A-Za-z0-9-]+$/.test(id)&&kitOk(v)&&id!==x.kitDraft?.kit)put('kits',id,{...v,kit:id,status:kitStatus(id)||(['new','assembling','in_work','returning','closed'].includes(v.status)?v.status:'in_work')});
-    if(kitOk(x.kitDraft)){const id=x.kitDraft.kit||crypto.randomUUID();put('kits',id,{...x.kitDraft,kit:id,status:kitStatus(id)||(x.kitDraft.lines.some(l=>l.done)?'assembling':'new')})}
+    if(kitOk(x.kitDraft)){const id=x.kitDraft.kit||crypto.randomUUID();put('kits',id,{...x.kitDraft,kit:id,status:kitStatus(id)==='closed'?'closed':(x.kitDraft.lines.some(l=>l.done)?'assembling':'new')})}
     if(x.racks&&typeof x.racks==='object'&&!Array.isArray(x.racks)){put('meta','racks',{racks:x.racks});rackMeta=x.racks;try{localStorage.setItem('jt-racks',JSON.stringify(rackMeta))}catch(e){}}
     if(x.need&&Array.isArray(x.need.rows)){need=x.need;try{localStorage.setItem(NK,JSON.stringify(need))}catch(e){}}
     await st.db.commit({restore:true,writes});go('home');toast('Склад восстановлен');return;
