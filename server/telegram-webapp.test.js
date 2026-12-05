@@ -64,3 +64,15 @@ test('linking refuses to steal a Telegram identity from another user',()=>{
  assert.match(telegram,/if\(existing&&existing\.id!==link\.user_id\) linkConflict=true/);
  assert.doesNotMatch(telegram,/UPDATE users SET tg_chat_id=NULL WHERE tg_chat_id/);
 });
+
+test('employee login can be edited in the user form and API',()=>{
+ assert.match(html,/const u=editUser\|\|\{\},fields=\[\['full_name','ФИО'\],\['position','Должность'\],\['login','Логин'\]/);
+ const app=fs.readFileSync(path.join(__dirname,'app.js'),'utf8');
+ assert.match(app,/b\.login===undefined\?null:normalize\(b\.login\)/);
+ assert.match(app,/nextLogin!==u\.login&&db\.prepare\('SELECT 1 FROM users WHERE login=\? AND id<>\?'\)/);
+ assert.match(app,/nextLogin!==u\.login\) db\.prepare\('DELETE FROM sessions WHERE user_id=\?'\)/);
+});
+test('Telegram employee edit flow asks for and validates a new login',()=>{
+ assert.match(telegram,/Введите новый логин/);
+ assert.match(telegram,/d\.login=login;d\.step=24/);
+});
