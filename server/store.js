@@ -75,6 +75,32 @@ function writeKit(id,data,user,old,quiet=false){
   }
   if(k.status==='closed') notify('closed',k,user,'Набор закрыт: '+k.name+'. '+(k.summary||'Израсходовано: 0'));
 }
+// Assignment changes are serialized with warehouse writes.
+const assignKit=db.transaction((id,action,user,targetLogin)=>{
+  const fresh=db.prepare('SELECT * FROM users WHERE id=? AND active=1').get(user.id);
+  if(!fresh) fail(403,'Профиль недоступен');
+  const k=value('kits',id);
+  if(!k) fail(404,'Заявка не найдена');
+  if(!['new','assembling'].includes(k.status)) fail(409,'Сборка уже завершена');
+  const manager=['chief','dev'].includes(fresh.role);
+  const owner=k.assembler?.login;
+  let next;
+  if(action==='take'){
+    if(owner&&owner!==fresh.login) fail(409,'Уже назначен исполнитель');
+    next=actor(fresh);
+  }else if(action==='release'){
+    if(!manager&&owner!==fresh.login) fail(403,'Недостаточно прав');
+    next=null;
+  }else if(action==='assign'){
+    if(!manager&&owner!==fresh.login) fail(403,'Недостаточно прав');
+    const target=db.prepare('SELECT * FROM users WHERE login=? AND active=1').get(targetLogin);
+    if(!target) fail(404,'Сотрудник не найден');
+    next=actor(target);
+  }else fail(400,'Неизвестное действие');
+  const updated={...k,assembler:next,t_updated:now(),assignment_history:[...(k.assignment_history||[]),{t:now(),by:actor(fresh),from:k.assembler||null,to:next,action}]};
+  save('kits',id,updated);
+  return updated;
+});
 const cols=new Set(['items','bins','log','kits','purchaseRules','meta']);
 function check({col,id}){
   if(!cols.has(col)||typeof id!=='string'||!id||id.length>1000||id.includes('/')||id in Object.prototype) fail(400,'Некорректный адрес документа');
@@ -114,4 +140,4 @@ const setPhoto=db.transaction((id,jpeg,expected)=>{
   db.prepare('INSERT OR REPLACE INTO package_photos VALUES(?,?)').run(id,jpeg);
   save('items',id,{...item,photoVersion:current()+1});
 });
-module.exports={db,current,transact,fail,actor,setPhoto};
+module.exports={db,current,transact,fail,actor,setPhoto,assignKit};
