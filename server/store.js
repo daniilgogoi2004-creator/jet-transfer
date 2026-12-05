@@ -18,6 +18,12 @@ CREATE TABLE IF NOT EXISTS links(code TEXT PRIMARY KEY,user_id INTEGER UNIQUE,ex
 CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY,created INTEGER,kind TEXT,text TEXT,kit_id TEXT,user_id_from INTEGER,recipient INTEGER,delivery TEXT,UNIQUE(kind,kit_id,recipient));
 CREATE TABLE IF NOT EXISTS notification_reads(user_id INTEGER,notification_id INTEGER,PRIMARY KEY(user_id,notification_id));
 `);
+// Additive migration: preserve existing users and sessions.
+db.transaction(()=>{
+  const columns=new Set(db.prepare('PRAGMA table_info(users)').all().map(c=>c.name));
+  if(!columns.has('specialization')) db.exec("ALTER TABLE users ADD COLUMN specialization TEXT NOT NULL DEFAULT ''");
+  if(!columns.has('experience_years')) db.exec('ALTER TABLE users ADD COLUMN experience_years INTEGER');
+})();
 const now = () => new Date().toISOString();
 const actor = ({login, full_name, position}) => ({login, full_name, position});
 function fail(status, message){throw Object.assign(new Error(message), {status});}

@@ -346,6 +346,16 @@ input,select,select option,#label-preview,#jt-scanner,.toast,.jt-box-tabs{backgr
 .nd-line em{flex:none;font-style:normal;font-weight:800;font-size:14px;color:var(--ok,#3fd391)}
 .nd-miss em{color:var(--warn,#f5c861)}
 .nd-clear{margin-top:14px}
+</style><style>
+.employee-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px;margin-top:14px}
+.employee-card{min-width:0;display:flex;flex-direction:column;gap:12px}
+.employee-head{display:flex;align-items:center;gap:12px;min-width:0}
+.employee-head p,.employee-meta p{margin:4px 0;overflow-wrap:anywhere}
+.employee-avatar{display:grid;place-items:center;flex:0 0 46px;height:46px;border:1px solid currentColor;border-radius:12px;font-weight:700}
+.employee-status{font-size:12px;margin:0}
+.employee-meta{display:grid;gap:5px;border-top:1px solid var(--line,#444);padding-top:12px}
+.employee-meta small{opacity:.65;font-size:10px;letter-spacing:.08em}
+.employee-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}
 </style></head>
 <body><style>.jt-data .jt-dates{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0 12px}.jt-data .jt-dates label{display:flex;flex-direction:column;gap:4px;font-size:13px;opacity:.8}.jt-data .jt-dates>label{min-width:0;overflow:hidden}.jt-data .jt-dates input{display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box;-webkit-appearance:none;appearance:none;padding:0 12px;text-align:left;background:transparent;color:inherit}.jt-data .jt-dates input::-webkit-date-and-time-value{text-align:left;margin:0}.jt-data .jt-dates input::-webkit-calendar-picker-indicator{filter:invert(1);opacity:.7}.jt-data .btn{margin-top:8px}.jt-file{display:flex;align-items:center;justify-content:center;cursor:pointer}.jt-data small{display:block;margin-top:6px}</style><style>.gwf{display:flex;flex-direction:column;align-items:center;text-align:center;padding:34px 16px 28px;margin-top:24px;border-top:1px solid rgba(251,244,233,.10)}.gwf .gwf-logo{height:38px;width:auto;color:#fbf4e9;margin-bottom:16px}.gwf-tag{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 12px;font:500 11px/1.5 Manrope,system-ui,sans-serif;letter-spacing:.16em;color:rgba(251,244,233,.86)}.gwf-dot{color:rgba(251,244,233,.28);letter-spacing:0}.gwf-for{margin-top:12px;font:400 12px Manrope,system-ui,sans-serif;letter-spacing:.04em;color:rgba(251,244,233,.62)}.gwf-for b{font-weight:600;color:rgba(251,244,233,.9)}.gwf-jt{display:block;width:180px;max-width:60vw;height:auto;margin:10px auto 4px;opacity:.92}.gwf-copy{margin-top:10px;font:400 11px Manrope,system-ui,sans-serif;letter-spacing:.04em;color:rgba(251,244,233,.42)}</style><style id="jt-nav-size">@media(max-width:979px){.bnav button[data-nav]{gap:11px!important}.bnav button{min-height:93px!important;font-size:13.5px!important;gap:5px!important;justify-content:flex-end!important;padding:0 0 19px!important;overflow:visible}.bnav svg{width:28px!important;height:28px!important}.bnav .wrap{overflow:visible}
 .bnav button[data-open-scanner] svg{width:46px!important;height:46px!important;padding:10px!important;border-radius:14px!important;background:transparent!important;border:2px solid rgba(214,228,240,.9);box-sizing:border-box;transition:transform .16s}
@@ -12206,17 +12216,32 @@ const button=(text,action)=>'<button class="btn wide" data-account="'+action+'">
 function profile(){return back('Склад','home')+'<h1>Профиль</h1><p>'+esc(account.full_name)+' · '+esc(account.position)+'</p>'+(account.telegram_linked?'<p class="note" style="color:var(--ok)">✓ Telegram подключён</p>':button('Подключить Telegram','telegram'))+(manager()?button('Пользователи','users'):'')+button('Войти под другим аккаунтом','switch-account')+button('Выйти','logout')}
 function notifications(){return back('Профиль','profile')+'<h1>Уведомления</h1>'+button('Отметить прочитанными','read')+button('Низкий остаток','low')+notices.map(n=>'<article class="box"><small>'+esc(fmtT(n.created))+(n.seen?'':' · Новое')+'</small><p style="white-space:pre-line">'+esc(n.text)+'</p></article>').join('')}
 let userList=[],editUser=null;
-function users(){return back('Профиль','profile')+'<h1>Пользователи</h1>'+button('Добавить пользователя','add')+userList.map(u=>'<article class="box"><b>'+esc(u.full_name)+'</b><p>'+[u.position,u.login,u.role,u.active?'Активен':'Отключён'].map(esc).join(' · ')+'</p>'+(u.role==='dev'&&account.role!=='dev'?'':button('Изменить / сбросить пароль','edit-'+u.id)+button(u.active?'Отключить':'Включить','active-'+u.id))+'</article>').join('')}
+function users(){
+  return back('Профиль','profile')+'<h1>Сотрудники</h1>'+button('Добавить сотрудника','add')+'<div class="employee-grid">'+userList.map(u=>{
+    const initials=u.full_name.trim().split(/\s+/).slice(0,2).map(n=>n[0]).join('').toUpperCase();
+    const editable=account.role==='dev'||u.role==='staff';
+    return '<article class="box employee-card"><div class="employee-head"><span class="employee-avatar">'+esc(initials)+'</span><div><b>'+esc(u.full_name)+'</b><p>'+esc(u.position)+'</p></div></div><p class="employee-status">'+(u.active?'● Активен':'○ Отключён')+'</p><div class="employee-meta"><small>СТАЖ</small><b>'+ (u.experience_years==null?'Не указан':esc(String(u.experience_years))+' лет')+'</b><small>СПЕЦИАЛИЗАЦИЯ</small><p>'+esc(u.specialization||'Не указана')+'</p></div><small>'+esc(u.login)+' · '+esc(u.role)+'</small>'+(editable?'<div class="employee-actions">'+button('Редактировать','edit-'+u.id)+button(u.active?'Отключить':'Включить','active-'+u.id)+'</div>':'')+'</article>';
+  }).join('')+'</div>';
+}
 function userForm(){
-  const u=editUser||{},fields=[['full_name','ФИО'],['position','Должность'],['login','Логин'],['password',u.id?'Новый пароль (для сброса)':'Пароль']];
-  return back('Пользователи','users')+'<h1>'+(!u.id?'Новый пользователь':'Изменить пользователя')+'</h1><form id="user-edit">'+fields.map(([name,label])=>'<div class="field"><label>'+label+'<input name="'+name+'" value="'+esc(u[name]||'')+'" '+(name==='password'?'type="password" minlength="8" autocomplete="new-password"':'')+' '+(name==='password'&&u.id?'':'required')+'></label></div>').join('')+'<label>Роль <select name="role">'+(account.role==='dev'?['staff','chief','dev']:['staff','chief']).map(r=>'<option '+(u.role===r?'selected':'')+'>'+r+'</option>').join('')+'</select></label><button class="btn pri wide">Сохранить</button></form>';
+  const u=editUser||{},fields=[['full_name','ФИО'],['position','Должность'],['login','Логин'],['specialization','Специализация'],['experience_years','Стаж (лет)'],['password',u.id?'Новый пароль (для сброса)':'Пароль']];
+  const field=([name,label])=>{
+    const value=esc(String(u[name]??''));
+    const control=name==='specialization'?'<textarea name="specialization" maxlength="2000" rows="4">'+value+'</textarea>':
+      '<input name="'+name+'" value="'+(name==='password'?'':value)+'" '+(name==='password'?'type="password" minlength="8" autocomplete="new-password"':name==='experience_years'?'type="number" min="0" max="100" step="1" inputmode="numeric"':'')+' '+((name==='password'&&u.id)||name==='experience_years'?'':'required')+'>';
+    return '<div class="field"><label>'+label+control+'</label></div>';
+  };
+  return back('Сотрудники','users')+'<h1>'+(!u.id?'Новый сотрудник':'Редактировать сотрудника')+'</h1><form id="user-edit">'+fields.map(field).join('')+'<label>Роль <select name="role">'+(account.role==='dev'?['staff','chief','dev']:['staff']).map(r=>'<option '+(u.role===r?'selected':'')+'>'+r+'</option>').join('')+'</select></label><button class="btn pri wide">Сохранить</button></form>';
 }
 async function showUsers(){userList=await api('users');go('users')}
 document.addEventListener('change',e=>{if(hosted&&kitDraft&&['kit-name','kit-who'].includes(e.target.id))kitSave()});
 document.addEventListener('submit',async e=>{
   if(e.target.id!=='user-edit')return;e.preventDefault();
-  const b=Object.fromEntries(new FormData(e.target));if(!b.password)delete b.password;
-  try{await api(editUser?'users/'+editUser.id:'users',b,editUser?'PATCH':'POST');await showUsers()}catch(err){toast(err.message)}
+  const submit=e.target.querySelector('button[type="submit"],button:not([type])');
+  if(submit?.disabled)return;
+  if(submit)submit.disabled=true;
+  const b=Object.fromEntries(new FormData(e.target));if(!b.password)delete b.password; b.experience_years=b.experience_years===''?null:Number(b.experience_years);
+  try{await api(editUser?'users/'+editUser.id:'users',b,editUser?'PATCH':'POST');await showUsers()}catch(err){toast(err.message)}finally{if(submit)submit.disabled=false}
 });
 document.addEventListener('click',async e=>{
   const action=e.target.closest('[data-account]')?.dataset.account;if(!action)return;

@@ -11,7 +11,14 @@ const token=()=>crypto.randomBytes(32).toString('base64url');
 const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
 const cookie={httpOnly:true,secure:true,sameSite:'lax',path:'/'};
 const sessionAge=30*86400000;
-const fields='id,login,full_name,position,role,active';
+const fields='id,login,full_name,position,role,active,specialization,experience_years';
+function employeeFields(b,u={}){
+  const specialization=b.specialization===undefined?(u.specialization||''):b.specialization;
+  const raw=b.experience_years===undefined?(u.experience_years??null):b.experience_years;
+  const experience=raw===''?null:raw;
+  if(typeof specialization!=='string'||specialization.length>2000|| (experience!==null&&(!Number.isInteger(experience)||experience<0||experience>100))) fail(400,'Проверь специализацию и стаж');
+  return [specialization.trim(),experience];
+}
 const roleOK=r=>['chief','dev','staff'].includes(r);
 const normalize=s=>String(s||'').trim().toLowerCase();
 function password(p){
@@ -109,9 +116,10 @@ app.post('/api/users',async(req,res)=>{
   const {full_name,position,role}=req.body, login=normalize(req.body.login);
   if(!login||!full_name?.trim()||typeof position!=='string'||!roleOK(role)) fail(400,'Проверь поля пользователя');
   if(role!=='staff'&&req.user.role!=='dev') fail(403,'Недостаточно прав');
+  const [specialization,experience]=employeeFields(req.body);
   const digest=await password(req.body.password);
   if(session(req)?.role!==req.user.role) fail(403,'Права изменились');
-  db.prepare('INSERT INTO users(login,full_name,position,role,pass_hash,created,updated) VALUES(?,?,?,?,?,?,?)').run(login,full_name.trim(),position,role,digest,Date.now(),Date.now());
+  db.prepare('INSERT INTO users(login,full_name,position,role,pass_hash,created,updated,specialization,experience_years) VALUES(?,?,?,?,?,?,?,?,?)').run(login,full_name.trim(),position,role,digest,Date.now(),Date.now(),specialization,experience);
   res.status(201).json({ok:true});
 });
 app.patch('/api/users/:id',async(req,res)=>{
@@ -123,8 +131,9 @@ app.patch('/api/users/:id',async(req,res)=>{
   const role=b.role??u.role, active=b.active??u.active, name=b.full_name??u.full_name,pos=b.position??u.position,nextLogin=login??u.login;
   if(!roleOK(role)||![0,1,true,false].includes(active)||typeof name!=='string'||!name.trim()||typeof pos!=='string') fail(400,'Проверь поля');
   if(nextLogin!==u.login&&db.prepare('SELECT 1 FROM users WHERE login=? AND id<>?').get(nextLogin,u.id)) fail(409,'Логин уже занят');
+  const [specialization,experience]=employeeFields(b,u);
   db.transaction(()=>{
-    db.prepare('UPDATE users SET login=?,role=?,active=?,full_name=?,position=?,pass_hash=?,updated=? WHERE id=?').run(nextLogin,role,+active,name,pos,digest||u.pass_hash,Date.now(),u.id);
+    db.prepare('UPDATE users SET login=?,role=?,active=?,full_name=?,position=?,pass_hash=?,updated=?,specialization=?,experience_years=? WHERE id=?').run(nextLogin,role,+active,name,pos,digest||u.pass_hash,Date.now(),specialization,experience,u.id);
     if(digest||!active||role!==u.role||nextLogin!==u.login) db.prepare('DELETE FROM sessions WHERE user_id=?').run(u.id);
   })();
   res.json({ok:true});
