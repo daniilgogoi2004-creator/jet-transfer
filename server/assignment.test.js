@@ -22,3 +22,24 @@ test('claim, conflict, handover, release preserve kit lines',()=>{
  assert.deepEqual(last.lines,lines);
  assert.equal(last.assignment_history.length,3);
 });
+
+test('stale concurrent stock update cannot deduct twice',()=>{
+ const a=db.prepare("SELECT * FROM users WHERE login='a'").get();
+ const b=db.prepare("SELECT * FROM users WHERE login='b'").get();
+ transact.immediate({writes:[{col:'items',id:'race-item',data:{qty:10}}]},a);
+ const rev=db.prepare("SELECT rev FROM docs WHERE col='items' AND id='race-item'").pluck().get();
+ const tx={reads:[{col:'items',id:'race-item',rev}],writes:[{col:'items',id:'race-item',data:{qty:4}}]};
+ transact.immediate(tx,a);
+ assert.throws(()=>transact.immediate(tx,b),{status:409});
+ const item=JSON.parse(db.prepare("SELECT data FROM docs WHERE col='items' AND id='race-item'").pluck().get());
+ assert.equal(item.qty,4);
+});
+test('additional participant does not replace owner',()=>{
+ const a=db.prepare("SELECT * FROM users WHERE login='a'").get();
+ const b=db.prepare("SELECT * FROM users WHERE login='b'").get();
+ assignKit.immediate('test-kit','take',a);
+ const joined=assignKit.immediate('test-kit','join',b);
+ assert.equal(joined.assembler.login,'a');
+ assert.equal(joined.participants[0].login,'b');
+ assert.equal(assignKit.immediate('test-kit','leave',b).participants.length,0);
+});
