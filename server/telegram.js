@@ -86,7 +86,7 @@ async function startBot(db,hash){
       return ka('Выберите предложенное действие.');
     }
 
-    const staffMenu=()=>call('sendMessage',{chat_id:m.chat.id,text:'Управление сотрудниками',reply_markup:{keyboard:[['Добавить сотрудника','Список сотрудников'],['Отключить сотрудника','Восстановить сотрудника'],['Редактировать сотрудника','Журнал сотрудников'],['Главное меню']],resize_keyboard:true}});
+    const staffMenu=()=>call('sendMessage',{chat_id:m.chat.id,text:'Управление сотрудниками',reply_markup:{keyboard:[['Добавить сотрудника','Список сотрудников'],['Отключить сотрудника','Восстановить сотрудника'],['Редактировать сотрудника','Журнал сотрудников'],['Назад']],resize_keyboard:true}});
     const wizard=db.prepare('SELECT data FROM staff_wizard WHERE user_id=? AND expires>?').get(u.id,Date.now());
     const clear=()=>db.prepare('DELETE FROM staff_wizard WHERE user_id=?').run(u.id);
     const put=d=>db.prepare('INSERT OR REPLACE INTO staff_wizard VALUES(?,?,?)').run(u.id,JSON.stringify(d),Date.now()+900000);
