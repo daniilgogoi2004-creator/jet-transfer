@@ -16,10 +16,12 @@ async function startBot(db,hash){
   db.exec('CREATE TABLE IF NOT EXISTS bot_photos(user_id INTEGER PRIMARY KEY,item TEXT,version INTEGER,jpeg BLOB,expires INTEGER)');
   db.exec('CREATE TABLE IF NOT EXISTS staff_audit(id INTEGER PRIMARY KEY,created INTEGER,actor_id INTEGER,target_login TEXT,action TEXT)');
   db.exec('CREATE TABLE IF NOT EXISTS staff_wizard(user_id INTEGER PRIMARY KEY,data TEXT,expires INTEGER)');
+  db.exec('CREATE TABLE IF NOT EXISTS kit_wizard(user_id INTEGER PRIMARY KEY,data TEXT,expires INTEGER)');
   const audit=(u,login,action)=>db.prepare('INSERT INTO staff_audit(created,actor_id,target_login,action) VALUES(?,?,?,?)').run(Date.now(),u.id,login,action);
   const norm=s=>String(s??'').toUpperCase().replace(/[\s\-–—_./]/g,'');
   const docs=col=>db.prepare('SELECT data FROM docs WHERE col=? AND data IS NOT NULL').all(col).map(r=>JSON.parse(r.data));
-  const menu=u=>({keyboard:[['Заявки','Поиск деталей'],['Профиль',...(u.role==='staff'?[]:['Сотрудники','Отчёт'])]],resize_keyboard:true});
+  const location=x=>{const b=docs('bins').find(b=>b.key===x.loc||b.id===x.loc);return b?'Стеллаж '+b.rack+' · Полка '+b.shelf+' · '+(b.code||b.key):String(x.loc||'Не указано');};
+  const menu=u=>({keyboard:[['Заявки','Поиск деталей'],['Профиль',...(u.role==='staff'?[]:['Сотрудники','Отчёт','Создать заявку'])]],resize_keyboard:true});
   async function reply(m){
     if(m?.chat?.type!=='private'||(!m.text&&!m.photo)) return;
     const u=db.prepare('SELECT id,login,full_name,position,role FROM users WHERE tg_chat_id=? AND active=1').get(String(m.chat.id));
@@ -41,6 +43,36 @@ async function startBot(db,hash){
     }
     const t=m.text.trim();
     const manager=['chief','dev'].includes(u.role);
+    const kw=db.prepare('SELECT data FROM kit_wizard WHERE user_id=? AND expires>?').get(u.id,Date.now());
+    const kc=()=>db.prepare('DELETE FROM kit_wizard WHERE user_id=?').run(u.id);
+    const kp=d=>db.prepare('INSERT OR REPLACE INTO kit_wizard VALUES(?,?,?)').run(u.id,JSON.stringify(d),Date.now()+900000);
+    const ka=(text,buttons=[['Отмена']])=>call('sendMessage',{chat_id:m.chat.id,text,reply_markup:{keyboard:buttons,resize_keyboard:true}});
+    if(t==='Отмена'||t==='/cancel'||t==='Главное меню')kc();
+    else if(t==='Создать заявку'){
+      if(!manager)return send('Недостаточно прав.');
+      db.prepare('DELETE FROM staff_wizard WHERE user_id=?').run(u.id);
+      kp({step:0});return ka('Введите название заявки.');
+    }else if(kw){
+      if(!manager){kc();return send('Недостаточно прав.');}
+      const d=JSON.parse(kw.data);
+      if(d.step===0){if(!t||t.length>120)return ka('Название до 120 символов.');d.name=t;d.step=1;kp(d);return ka('Введите список: один P/N и количество на строку. Например MS28775-217 8');}
+      if(d.step===1){
+        const rows=t.split(/\n/).map(s=>s.trim()).filter(Boolean).map(s=>s.match(/^(\S+)\s+([1-9]\d{0,5})$/));
+        if(!rows.length||rows.length>100||rows.some(x=>!x))return ka('До 100 строк в формате P/N количество.');
+        const wanted=new Map();for(const x of rows){const key=norm(x[1]);const old=wanted.get(key);wanted.set(key,{pn:x[1],qty:Number(x[2])+(old?.qty||0)});}
+        d.rows=[...wanted.values()];d.step=2;kp(d);
+        const items=docs('items');
+        await send(d.rows.map(row=>{const hits=items.filter(x=>norm(x.pn)===norm(row.pn)&&Number(x.qty)>0);const qty=hits.reduce((s,x)=>s+Number(x.qty),0);return row.pn+' · надо '+row.qty+' · есть '+qty+'\n'+hits.map(x=>location(x)+' — '+x.qty+' '+(x.unit||'шт')).join('\n')+(qty<row.qty?'\nНе хватает '+(row.qty-qty):'');}).join('\n\n'));
+        return ka('Проверка наличия завершена. Остатки не списаны.',['Продолжить','Отмена'].map(x=>[x]));
+      }
+      if(d.step===2&&t==='Продолжить'){d.step=3;kp(d);return ka('Выберите общую заявку или введите логин исполнителя.',[['Общая заявка'],['Отмена']]);}
+      if(d.step===3){const target=t==='Общая заявка'?null:db.prepare('SELECT login FROM users WHERE login=? AND active=1').get(t)?.login;if(t!=='Общая заявка'&&!target)return ka('Логин не найден.');d.target=target;d.step=4;kp(d);return ka('Название: '+d.name+'\nПозиций: '+d.rows.length+'\nИсполнитель: '+(target||'Общая заявка')+'\nПодтвердите создание.',[['Создать','Отмена']]);}
+      if(d.step===4&&t==='Создать'){
+        return ka('Предпросмотр готов. Сохранение пока недоступно: требуется проверка совместимости формата заявки с сайтом.');
+      }
+      return ka('Выберите предложенное действие.');
+    }
+
     const staffMenu=()=>call('sendMessage',{chat_id:m.chat.id,text:'Управление сотрудниками',reply_markup:{keyboard:[['Добавить сотрудника','Список сотрудников'],['Отключить сотрудника','Восстановить сотрудника'],['Журнал сотрудников','Главное меню']],resize_keyboard:true}});
     const wizard=db.prepare('SELECT data FROM staff_wizard WHERE user_id=? AND expires>?').get(u.id,Date.now());
     const clear=()=>db.prepare('DELETE FROM staff_wizard WHERE user_id=?').run(u.id);
@@ -186,7 +218,7 @@ async function startBot(db,hash){
     if(t.startsWith('/')) return send('Неизвестная команда. Используйте меню.');
     const q=norm(t);if(q.length<2||t.length>150) return send('Введите минимум два символа.');
     const rows=docs('items').filter(x=>[x.pn,x.code,x.ext,x.name].some(v=>norm(v).includes(q))).slice(0,20);
-    return send(rows.map(x=>[x.pn,x.name,x.code].filter(Boolean).join(' · ')+'\nОстаток: '+(x.qty??0)+' '+(x.unit||'шт')).join('\n\n')||'Детали не найдены.');
+    return send(rows.map(x=>[x.pn,x.name,x.code].filter(Boolean).join(' · ')+'\nОстаток: '+(x.qty??0)+' '+(x.unit||'шт')+'\nРасположение: '+location(x)).join('\n\n')||'Детали не найдены.');
   }
   const kitText=k=>String(k.name).slice(0,1000)+'\nСтатус: '+({new:'Новая',assembling:'Сборка',in_work:'В работе',returning:'Возврат'}[k.status]||k.status)+'\nПрогресс: '+(k.done??0)+'/'+(k.total??k.lines?.length??0)+'\nОтветственный: '+(k.assembler?.full_name||'Не назначен')+(k.assignment_history?.length?'\nПоследнее назначение: '+(k.assignment_history.at(-1).by?.full_name||'—'):'');
   async function callback(q){
