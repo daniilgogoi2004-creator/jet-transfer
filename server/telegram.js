@@ -14,6 +14,8 @@ async function startBot(db,hash){
   db.exec('CREATE TABLE IF NOT EXISTS bot_state(id INTEGER PRIMARY KEY,offset INTEGER); INSERT OR IGNORE INTO bot_state VALUES(1,0)');
   db.exec('CREATE TABLE IF NOT EXISTS bot_edits(user_id INTEGER PRIMARY KEY,data TEXT,expires INTEGER)');
   db.exec('CREATE TABLE IF NOT EXISTS bot_photos(user_id INTEGER PRIMARY KEY,item TEXT,version INTEGER,jpeg BLOB,expires INTEGER)');
+  db.exec('CREATE TABLE IF NOT EXISTS staff_audit(id INTEGER PRIMARY KEY,created INTEGER,actor_id INTEGER,target_login TEXT,action TEXT)');
+  const audit=(u,login,action)=>db.prepare('INSERT INTO staff_audit(created,actor_id,target_login,action) VALUES(?,?,?,?)').run(Date.now(),u.id,login,action);
   const norm=s=>String(s??'').toUpperCase().replace(/[\s\-–—_./]/g,'');
   const docs=col=>db.prepare('SELECT data FROM docs WHERE col=? AND data IS NOT NULL').all(col).map(r=>JSON.parse(r.data));
   const menu=u=>({keyboard:[['Заявки','Поиск деталей'],['Профиль',...(u.role==='staff'?[]:['Сотрудники','Отчёт'])]],resize_keyboard:true});
@@ -58,14 +60,14 @@ async function startBot(db,hash){
       const fresh=db.prepare('SELECT role FROM users WHERE id=? AND active=1').get(u.id);
       if(!fresh||!['chief','dev'].includes(fresh.role)) return send('Права изменились.');
       try{
-        db.prepare("INSERT INTO users(login,full_name,position,role,pass_hash,created,updated) VALUES(?,?,?,'staff',?,?,?)").run(login,name,position,digest,Date.now(),Date.now());
+        db.transaction(()=>{db.prepare("INSERT INTO users(login,full_name,position,role,pass_hash,created,updated) VALUES(?,?,?,'staff',?,?,?)").run(login,name,position,digest,Date.now(),Date.now());audit(u,login,'create');})();
         return send('Профиль '+login+' создан. Установите пароль сотруднику через защищённый интерфейс сайта.');
       }catch(e){return send(e.code==='SQLITE_CONSTRAINT_UNIQUE'?'Логин занят.':'Ошибка создания.');}
     }
     const staffCmd=t.match(/^\/(disable|enable)\s+(\S+)$/);
     if(staffCmd){
       if(!['chief','dev'].includes(u.role)) return send('Недостаточно прав.');
-      const changed=db.prepare("UPDATE users SET active=?,updated=? WHERE login=? AND role='staff' AND id<>?").run(staffCmd[1]==='enable'?1:0,Date.now(),staffCmd[2],u.id);
+      const changed=db.transaction(()=>{const result=db.prepare("UPDATE users SET active=?,updated=? WHERE login=? AND role='staff' AND id<>? AND active<>?").run(staffCmd[1]==='enable'?1:0,Date.now(),staffCmd[2],u.id,staffCmd[1]==='enable'?1:0);if(result.changes){audit(u,staffCmd[2],staffCmd[1]);db.prepare('DELETE FROM sessions WHERE user_id=(SELECT id FROM users WHERE login=?)').run(staffCmd[2]);}return result;})();
       return send(changed.changes?'Доступ сотрудника обновлён.':'Сотрудник не найден или изменение запрещено.');
     }
     if(t==='Сотрудники'){
