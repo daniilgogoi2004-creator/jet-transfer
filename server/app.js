@@ -4,7 +4,7 @@ const bcrypt=require('bcrypt');
 const crypto=require('node:crypto');
 const path=require('node:path');
 const fs=require('node:fs');
-const {db,current,transact,fail,actor,setPhoto}=require('./store');
+const {db,current,transact,fail,actor,setPhoto,assignKit}=require('./store');
 const {startBot}=require('./telegram');
 const app=express(), root=path.resolve(__dirname,'..');
 const token=()=>crypto.randomBytes(32).toString('base64url');
@@ -85,6 +85,13 @@ app.post('/api/tx',(req,res)=>{
   for(const send of waiting) send();
   res.json(result);
 });
+app.post('/api/kits/:id/assignment',(req,res)=>{
+  const {action,targetLogin}=req.body;
+  const kit=assignKit.immediate(req.params.id,action,req.user,targetLogin);
+  for(const send of waiting) send();
+  res.json({ok:true,kit});
+});
+app.get('/api/assignees',(req,res)=>res.json(db.prepare('SELECT login,full_name,position FROM users WHERE active=1 ORDER BY full_name').all()));
 const admin=(req,res,next)=>req.user.role==='staff'?res.sendStatus(403):next();
 app.use('/api/users',admin);
 app.get('/api/users',(req,res)=>res.json(db.prepare('SELECT '+fields+' FROM users ORDER BY full_name').all()));
