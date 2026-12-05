@@ -21,7 +21,7 @@ async function startBot(db,hash){
   const norm=s=>String(s??'').toUpperCase().replace(/[\s\-–—_./]/g,'');
   const docs=col=>db.prepare('SELECT data FROM docs WHERE col=? AND data IS NOT NULL').all(col).map(r=>JSON.parse(r.data));
   const location=x=>{const b=docs('bins').find(b=>b.key===x.loc||b.id===x.loc||b.code===x.loc);return b?'Стеллаж '+b.rack+' · Полка '+b.shelf+' · '+(b.code||b.key):String(x.loc||'Не указано');};
-  const menu=()=>({keyboard:[[{text:'Открыть склад',web_app:{url:process.env.WEBAPP_URL||'https://212-193-50-33.sslip.io/'}}]],resize_keyboard:true});
+  const menu=u=>{const manager=['chief','dev'].includes(u?.role);return {keyboard:[[{text:'Заявки'},{text:'Поиск деталей'}],[{text:'Профиль'},...(manager?[{text:'Отчёт'}]:[])],...(manager?[[{text:'Сотрудники'},{text:'Создать заявку'}]]:[]),[{text:'Главное меню'}]],resize_keyboard:true};};
   call('setChatMenuButton',{menu_button:{type:'web_app',text:'Открыть склад',web_app:{url:process.env.WEBAPP_URL||'https://212-193-50-33.sslip.io/'}}}).catch(e=>console.warn('Telegram Mini App menu button setup failed:',e.message));
   async function reply(m){
     if(m?.chat?.type!=='private'||(!m.text&&!m.photo)) return;
@@ -48,7 +48,7 @@ async function startBot(db,hash){
     const kc=()=>db.prepare('DELETE FROM kit_wizard WHERE user_id=?').run(u.id);
     const kp=d=>db.prepare('INSERT OR REPLACE INTO kit_wizard VALUES(?,?,?)').run(u.id,JSON.stringify(d),Date.now()+900000);
     const ka=(text,buttons=[['Отмена']])=>call('sendMessage',{chat_id:m.chat.id,text,reply_markup:{keyboard:buttons,resize_keyboard:true}});
-    if(t==='Отмена'||t==='/cancel'||t==='Главное меню')kc();
+    if(t==='Отмена'||t==='/cancel'||t==='Главное меню'||t==='Назад')kc();
     else if(t==='Создать заявку'){
       if(!manager)return send('Недостаточно прав.');
       db.prepare('DELETE FROM staff_wizard WHERE user_id=?').run(u.id);
@@ -91,7 +91,7 @@ async function startBot(db,hash){
     const clear=()=>db.prepare('DELETE FROM staff_wizard WHERE user_id=?').run(u.id);
     const put=d=>db.prepare('INSERT OR REPLACE INTO staff_wizard VALUES(?,?,?)').run(u.id,JSON.stringify(d),Date.now()+900000);
     const ask=text=>call('sendMessage',{chat_id:m.chat.id,text,reply_markup:{keyboard:[['Отмена']],resize_keyboard:true}});
-    if(t==='Отмена'||t==='Главное меню'||t==='/cancel'){clear();return send('Главное меню');}
+    if(t==='Отмена'||t==='Главное меню'||t==='Назад'||t==='/cancel'){clear();return send('Главное меню');}
     if(t==='Сотрудники'||t==='/view_staff'){clear();return manager?staffMenu():send('Недостаточно прав.');}
     if(t==='Добавить сотрудника'){
       kc();
@@ -153,7 +153,8 @@ async function startBot(db,hash){
     }
     if(t==='Список сотрудников'){
       if(!manager)return send('Недостаточно прав.');
-      return send(db.prepare('SELECT login,full_name,position,active FROM users ORDER BY full_name').all().map(x=>x.full_name+' — '+x.position+' · '+x.login+' · '+(x.active?'Активен':'Отключён')).join('\n')||'Нет сотрудников.');
+      await send(db.prepare('SELECT login,full_name,position,active FROM users ORDER BY full_name').all().map(x=>x.full_name+' — '+x.position+' · '+x.login+' · '+(x.active?'Активен':'Отключён')).join('\n')||'Нет сотрудников.');
+      return staffMenu();
     }
     if(t==='Отключить сотрудника'||t==='Восстановить сотрудника'){
       if(!manager)return send('Недостаточно прав.');
