@@ -5,6 +5,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const root=path.resolve(__dirname,'..');
 const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
+const telegram=fs.readFileSync(path.join(__dirname,'telegram.js'),'utf8');
 const manifest=JSON.parse(fs.readFileSync(path.join(root,'manifest.webmanifest'),'utf8'));
 test('warehouse page loads the official Telegram Web Apps bridge',()=>{
  assert.match(html,/<script src="https:\/\/telegram\.org\/js\/telegram-web-app\.js"><\/script>/);
@@ -18,6 +19,9 @@ test('Telegram initData is exchanged before the existing account session is load
  const me=fn.indexOf("api('me')");
  assert.ok(telegram>=0&&me>telegram,'Telegram session exchange runs before /api/me');
  assert.match(fn,/if\(tg\?\.initData\)/);
+});
+test('bot exposes the confirmed HTTPS warehouse URL as Mini App launch button',()=>{
+ assert.match(telegram,/web_app:\{url:process\.env\.WEBAPP_URL\|\|'https:\/\/212-193-50-33\.sslip\.io\/'\}/);
 });
 test('PWA manifest is configured for home-screen installation',()=>{
  assert.equal(manifest.display,'standalone');
