@@ -12163,7 +12163,7 @@ function loginScreen(message=''){
   $('#app').innerHTML='<h1>Вход на склад</h1><form id="server-login"><div class="field"><label>Логин<input name="login" required autocomplete="username"></label></div><div class="field"><label>Пароль<input name="password" type="password" required autocomplete="current-password"></label></div><button class="btn pri wide">Войти</button><p class="note" role="alert"></p></form>'+(telegram?'<button type="button" class="btn wide" id="use-telegram-login">Войти через Telegram</button>':'');
   const form=$('#server-login'),error=form.querySelector('[role=alert]');
   error.textContent=message;
-  form.onsubmit=async e=>{e.preventDefault();try{await api('login',Object.fromEntries(new FormData(form)));location.reload()}catch(err){error.textContent=err.message}};
+  form.onsubmit=async e=>{e.preventDefault();sessionStorage.setItem('jt-password-login','1');try{await api('login',Object.fromEntries(new FormData(form)));location.reload()}catch(err){error.textContent=err.message}};
   $('#use-telegram-login')?.addEventListener('click',()=>{sessionStorage.removeItem('jt-password-login');location.reload()});
 }
 async function connectAccount(){
