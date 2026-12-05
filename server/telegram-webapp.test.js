@@ -18,7 +18,7 @@ test('Telegram initData is exchanged before the existing account session is load
  const telegram=fn.indexOf("api('telegram/login',{initData:tg.initData})");
  const me=fn.indexOf("api('me')");
  assert.ok(telegram>=0&&me>telegram,'Telegram session exchange runs before /api/me');
- assert.match(fn,/if\(tg\?\.initData\)/);
+ assert.match(fn,/if\(tg\?\.initData&&!passwordLogin\)/);
 });
 test('bot exposes the confirmed HTTPS warehouse URL as Mini App launch button',()=>{
  assert.match(telegram,/web_app:\{url:process\.env\.WEBAPP_URL\|\|'https:\/\/212-193-50-33\.sslip\.io\/'\}/);
@@ -39,4 +39,22 @@ test('PWA manifest is configured for home-screen installation',()=>{
  assert.equal(manifest.display,'standalone');
  assert.ok(manifest.icons.some(i=>i.sizes==='192x192'));
  assert.ok(manifest.icons.some(i=>i.sizes==='512x512'));
+});
+
+test('password login is not auto-reloaded on an authentication error',()=>{
+ assert.match(html,/res\.status===401 && account && !\['login','telegram\/login'\]\.includes\(path\)/);
+});
+test('Telegram identity can be bypassed for an explicit password login',()=>{
+ assert.match(html,/jt-password-login/);
+ assert.match(html,/switch-account/);
+ assert.match(html,/use-telegram-login/);
+});
+test('profile receives and displays the actual Telegram link state',()=>{
+ assert.match(html,/telegram_linked/);
+ assert.match(html,/Telegram подключён/);
+});
+test('linking refuses to steal a Telegram identity from another user',()=>{
+ assert.match(telegram,/const existing=db\.prepare\('SELECT id FROM users WHERE tg_chat_id=\?'\)/);
+ assert.match(telegram,/if\(existing&&existing\.id!==link\.user_id\) linkConflict=true/);
+ assert.doesNotMatch(telegram,/UPDATE users SET tg_chat_id=NULL WHERE tg_chat_id/);
 });
