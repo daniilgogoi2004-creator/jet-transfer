@@ -1,1 +1,17 @@
-{"name":"jet-transfer-server","version":"1.0.0","private":true,"engines":{"node":">=20"},"scripts":{"start":"node app.js"},"dependencies":{"bcrypt":"6.0.0","better-sqlite3":"11.10.0","express":"5.1.0"}}
+{
+  "name": "jet-transfer-server",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node app.js"
+  },
+  "dependencies": {
+    "bcrypt": "6.0.0",
+    "better-sqlite3": "11.10.0",
+    "express": "5.1.0",
+    "undici": "6.29.2"
+  }
+}
