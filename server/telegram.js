@@ -21,7 +21,8 @@ async function startBot(db,hash){
   const norm=s=>String(s??'').toUpperCase().replace(/[\s\-–—_./]/g,'');
   const docs=col=>db.prepare('SELECT data FROM docs WHERE col=? AND data IS NOT NULL').all(col).map(r=>JSON.parse(r.data));
   const location=x=>{const b=docs('bins').find(b=>b.key===x.loc||b.id===x.loc||b.code===x.loc);return b?'Стеллаж '+b.rack+' · Полка '+b.shelf+' · '+(b.code||b.key):String(x.loc||'Не указано');};
-  const menu=u=>({keyboard:[['Заявки','Поиск деталей'],['Профиль',...(u.role==='staff'?[]:['Сотрудники','Отчёт','Создать заявку'])]],resize_keyboard:true});
+  const menu=()=>({keyboard:[[{text:'Открыть склад',web_app:{url:process.env.WEBAPP_URL||'https://212-193-50-33.sslip.io/'}}]],resize_keyboard:true});
+  call('setChatMenuButton',{menu_button:{type:'web_app',text:'Открыть склад',web_app:{url:process.env.WEBAPP_URL||'https://212-193-50-33.sslip.io/'}}}).catch(e=>console.warn('Telegram Mini App menu button setup failed:',e.message));
   async function reply(m){
     if(m?.chat?.type!=='private'||(!m.text&&!m.photo)) return;
     const u=db.prepare('SELECT id,login,full_name,position,role FROM users WHERE tg_chat_id=? AND active=1').get(String(m.chat.id));
@@ -320,8 +321,8 @@ async function startBot(db,hash){
       if(db.prepare('SELECT 1 FROM bot_group_events WHERE chat=? AND kind=? AND kit=?').get(group,n.kind,n.kit_id)) continue;
       const k=docs('kits').find(x=>x.id===n.kit_id);
       if(!k|| (k.status==='closed'&&n.kind!=='closed')) continue;
-      const title={shortage:'Требуется закупка / проверка наличия',in_work:'Сборка завершена',closed:'Заявка закрыта'}[n.kind];
-      await call('sendMessage',{chat_id:group,text:title+'\n'+kitText(k)});
+      const title={shortage:'Требуется закупка / проверка наличия',in_work:'Заявка взята в работу',closed:'Заявка закрыта'}[n.kind];
+      await call('sendMessage',{chat_id:group,text:title+'\n'+kitText(k),reply_markup:{inline_keyboard:[[{text:'Открыть Jet Transfer',url:process.env.WEBAPP_URL||'https://212-193-50-33.sslip.io/'}]]}});
       db.prepare('INSERT OR IGNORE INTO bot_group_events VALUES(?,?,?)').run(group,n.kind,n.kit_id);
     }
   }
@@ -333,6 +334,7 @@ async function startBot(db,hash){
       const body=kitText(k)+(k.participants?.length?'\nУчастники: '+k.participants.map(p=>p.full_name).join(', '):'');
       if(old?.body===body) continue;
       const buttons=!k.assembler&&['new','assembling'].includes(k.status)&&Buffer.byteLength('take:'+k.id)<=64?[[{text:'Взять в работу',callback_data:'take:'+k.id}]]:k.assembler&&['new','assembling'].includes(k.status)&&Buffer.byteLength('join:'+k.id)<=64?[[{text:'Присоединиться',callback_data:'join:'+k.id},{text:'Выйти',callback_data:'leave:'+k.id}]]:[];
+      buttons.push([{text:'Открыть Jet Transfer',url:process.env.WEBAPP_URL||'https://212-193-50-33.sslip.io/'}]);
       const payload={chat_id:group,text:body,reply_markup:{inline_keyboard:buttons}};
       if(old){
         try{await call('editMessageText',{...payload,message_id:old.message});}catch(e){if(!/message is not modified/i.test(e.message)) throw e;}
