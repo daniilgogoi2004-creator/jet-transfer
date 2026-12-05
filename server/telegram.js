@@ -12,7 +12,7 @@ async function startBot(db,hash){
   db.exec('CREATE TABLE IF NOT EXISTS bot_state(id INTEGER PRIMARY KEY,offset INTEGER); INSERT OR IGNORE INTO bot_state VALUES(1,0)');
   const norm=s=>String(s??'').toUpperCase().replace(/[\s\-–—_./]/g,'');
   const docs=col=>db.prepare('SELECT data FROM docs WHERE col=? AND data IS NOT NULL').all(col).map(r=>JSON.parse(r.data));
-  const menu=u=>({keyboard:[['Заявки','Поиск деталей'],['Профиль',...(u.role==='staff'?[]:['Сотрудники'])]],resize_keyboard:true});
+  const menu=u=>({keyboard:[['Заявки','Поиск деталей'],['Профиль',...(u.role==='staff'?[]:['Сотрудники','Отчёт'])]],resize_keyboard:true});
   async function reply(m){
     if(m?.chat?.type!=='private'||!m.text) return;
     const u=db.prepare('SELECT id,login,full_name,position,role FROM users WHERE tg_chat_id=? AND active=1').get(String(m.chat.id));
@@ -20,6 +20,7 @@ async function startBot(db,hash){
     if(!u) return send('Привяжите Telegram в профиле приложения Jet Transfer.');
     const t=m.text.trim();
     if(t.startsWith('/start')||t==='/help') return send('Jet Transfer — '+u.full_name+'\nВыберите раздел или отправьте P/N детали.');
+    if(t==='/report'||t==='Отчёт') return u.role==='staff'?send('Недостаточно прав.'):send(report());
     if(t==='Профиль') return send(u.full_name+'\n'+u.position+'\nРоль: '+u.role.toUpperCase());
     if(t==='Поиск деталей') return send('Отправьте P/N, код пакета или название детали.');
     const staffCmd=t.match(/^\/(disable|enable)\s+(\S+)$/);
@@ -119,8 +120,25 @@ async function startBot(db,hash){
       }
     }
   }
+  db.exec('CREATE TABLE IF NOT EXISTS bot_daily(day TEXT,recipient TEXT,PRIMARY KEY(day,recipient))');
+  const report=()=>{const rows=docs('kits').filter(k=>k.status!=='closed');return 'Сводка склада\nОткрытых заявок: '+rows.length+'\n\n'+rows.map(kitText).join('\n\n');};
+  async function daily(){
+    const hour=process.env.BOT_REPORT_HOUR;
+    if(!/^(?:[01]?[0-9]|2[0-3])$/.test(hour||'')) return;
+    const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'}).formatToParts(new Date());
+    const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));
+    if(Number(p.hour)<Number(hour)) return;
+    const day=p.year+'-'+p.month+'-'+p.day;
+    for(const u of db.prepare("SELECT id,tg_chat_id FROM users WHERE active=1 AND role='chief' AND tg_chat_id IS NOT NULL").all()){
+      if(db.prepare('SELECT 1 FROM bot_daily WHERE day=? AND recipient=?').get(day,u.id)) continue;
+      const body=report();
+      for(let i=0;i<body.length;i+=3500) await call('sendMessage',{chat_id:u.tg_chat_id,text:body.slice(i,i+3500)});
+      db.prepare('INSERT OR IGNORE INTO bot_daily VALUES(?,?)').run(day,u.id);
+    }
+  }
   poll();
   for(;;){
+    try{await daily();}catch{ /* retry */ }
     try{await syncGroup();}catch{ /* retry on next cycle */ }
     for(const n of db.prepare("SELECT n.id,n.text,u.tg_chat_id FROM notifications n JOIN users u ON u.id=n.recipient WHERE delivery='pending' AND active=1 AND role IN ('chief','dev') AND tg_chat_id IS NOT NULL ORDER BY n.id LIMIT 40").all()){
       try{
