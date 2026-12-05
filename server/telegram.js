@@ -1,5 +1,5 @@
 'use strict';
-const {assignKit}=require('./store');
+const {assignKit,transact}=require('./store');
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function startBot(db,hash){
   if(!process.env.BOT_TOKEN) return;
@@ -10,6 +10,7 @@ async function startBot(db,hash){
     return result.result;
   }
   db.exec('CREATE TABLE IF NOT EXISTS bot_state(id INTEGER PRIMARY KEY,offset INTEGER); INSERT OR IGNORE INTO bot_state VALUES(1,0)');
+  db.exec('CREATE TABLE IF NOT EXISTS bot_edits(user_id INTEGER PRIMARY KEY,data TEXT,expires INTEGER)');
   const norm=s=>String(s??'').toUpperCase().replace(/[\s\-–—_./]/g,'');
   const docs=col=>db.prepare('SELECT data FROM docs WHERE col=? AND data IS NOT NULL').all(col).map(r=>JSON.parse(r.data));
   const menu=u=>({keyboard:[['Заявки','Поиск деталей'],['Профиль',...(u.role==='staff'?[]:['Сотрудники','Отчёт'])]],resize_keyboard:true});
@@ -53,6 +54,31 @@ async function startBot(db,hash){
         await call('sendMessage',{chat_id:m.chat.id,text:kitText(k),...(buttons.length?{reply_markup:{inline_keyboard:buttons.filter(b=>Buffer.byteLength(b.callback_data)<=64).map(b=>[b])}}:{})});
       }
       return;
+    }
+    const edit=t.match(/^\/edit\s+(\S+)\s+(name|description)\s+(.+)$/);
+    if(edit){
+      if(u.role!=='dev') return send('Недостаточно прав.');
+      const row=db.prepare("SELECT id,data,rev FROM docs WHERE col='items' AND id=? AND data IS NOT NULL").get(edit[1]);
+      if(!row||edit[3].length>500) return send('Пакет не найден или текст слишком длинный.');
+      const item=JSON.parse(row.data);
+      const pending={id:row.id,rev:row.rev,field:edit[2],value:edit[3]};
+      db.prepare('INSERT OR REPLACE INTO bot_edits VALUES(?,?,?)').run(u.id,JSON.stringify(pending),Date.now()+300000);
+      return send('Пакет: '+(item.pn||item.code||row.id)+'\nБыло: '+(item[edit[2]]||'—')+'\nБудет: '+edit[3]+'\n/confirmedit — подтвердить\n/canceledit — отменить');
+    }
+    if(t==='/canceledit'){db.prepare('DELETE FROM bot_edits WHERE user_id=?').run(u.id);return send('Отменено.');}
+    if(t==='/confirmedit'){
+      if(u.role!=='dev') return send('Недостаточно прав.');
+      const p=db.prepare('DELETE FROM bot_edits WHERE user_id=? AND expires>? RETURNING data').get(u.id,Date.now());
+      if(!p) return send('Нет ожидающего изменения.');
+      const e=JSON.parse(p.data);
+      const row=db.prepare("SELECT data FROM docs WHERE col='items' AND id=?").get(e.id);
+      if(!row?.data) return send('Пакет не найден.');
+      try{transact.immediate({reads:[{col:'items',id:e.id,rev:e.rev}],writes:[{col:'items',id:e.id,data:{...JSON.parse(row.data),[e.field]:e.value}}],adds:[{col:'log',data:{act:'catalog_edit',note:e.field+' → '+e.value,itemId:e.id}}]},u);return send('Сохранено.');}catch(err){return send(err.status?err.message:'Ошибка сохранения.');}
+    }
+    if(t==='/missing'){
+      if(u.role!=='dev') return send('Недостаточно прав.');
+      const rows=docs('items').filter(x=>!x.name||!x.description||!x.photoVersion);
+      return send('Требуют проверки: '+rows.length+'\n'+rows.slice(0,30).map(x=>(x.pn||x.code||x.id)+' — '+[!x.name?'название':'',!x.description?'описание':'',!x.photoVersion?'фото':''].filter(Boolean).join(', ')).join('\n'));
     }
     if(t.startsWith('/')) return send('Неизвестная команда. Используйте меню.');
     const q=norm(t);if(q.length<2||t.length>150) return send('Введите минимум два символа.');
