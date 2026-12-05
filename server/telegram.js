@@ -62,7 +62,7 @@ async function startBot(db,hash){
         const wanted=new Map();for(const x of rows){const key=norm(x[1]);const old=wanted.get(key);wanted.set(key,{pn:x[1],qty:Number(x[2])+(old?.qty||0)});}
         d.rows=[...wanted.values()];d.step=2;kp(d);
         const items=docs('items');
-        await send(d.rows.map(row=>{const hits=items.filter(x=>norm(x.pn)===norm(row.pn)&&Number(x.qty)>0);const qty=hits.reduce((s,x)=>s+Number(x.qty),0);return row.pn+' · надо '+row.qty+' · есть '+qty+'\n'+hits.map(x=>location(x)+' — '+x.qty+' '+(x.unit||'шт')).join('\n')+(qty<row.qty?'\nНе хватает '+(row.qty-qty):'');}).join('\n\n'));
+        await send(d.rows.map(row=>{const hits=items.filter(x=>[x.pn,x.code,x.ext].some(v=>norm(v)===norm(row.pn))&&Number(x.qty)>0);const qty=hits.reduce((s,x)=>s+Number(x.qty),0);return row.pn+' · надо '+row.qty+' · есть '+qty+'\n'+hits.map(x=>location(x)+' — '+x.qty+' '+(x.unit||'шт')).join('\n')+(qty<row.qty?'\nНе хватает '+(row.qty-qty):'');}).join('\n\n'));
         return ka('Проверка наличия завершена. Остатки не списаны.',['Продолжить','Отмена'].map(x=>[x]));
       }
       if(d.step===2&&t==='Продолжить'){d.step=3;d.choices=db.prepare('SELECT login,full_name FROM users WHERE active=1 ORDER BY full_name').all().map(x=>({login:x.login,label:x.full_name+' ('+x.login+')'}));kp(d);return ka('Выберите исполнителя.',[['Общая заявка'],...d.choices.map(x=>[x.label]),['Отмена']]);}
@@ -140,10 +140,6 @@ async function startBot(db,hash){
       put({step:10,active,choices:choices.map(x=>({login:x.login,label:x.full_name+' ('+x.login+')'}))});
       return call('sendMessage',{chat_id:m.chat.id,text:'Выберите сотрудника.',reply_markup:{keyboard:[...choices.map(x=>[x.full_name+' ('+x.login+')']),['Отмена']],resize_keyboard:true}});
     }
-    if(['Отключить сотрудника','Восстановить сотрудника','Журнал сотрудников'].includes(t)){
-      if(!manager)return send('Недостаточно прав.');
-      return send(t==='Журнал сотрудников'?'Журнал: /staffaudit':(t==='Отключить сотрудника'?'Введите /disable логин':'Введите /enable логин'));
-    }
 
     const photoCmd=t.match(/^\/photo\s+(\S+)$/);
     if(photoCmd){
@@ -182,7 +178,7 @@ async function startBot(db,hash){
         return send('Профиль '+login+' создан. Установите пароль сотруднику через защищённый интерфейс сайта.');
       }catch(e){return send(e.code==='SQLITE_CONSTRAINT_UNIQUE'?'Логин занят.':'Ошибка создания.');}
     }
-    if(t==='/staffaudit'){
+    if(t==='/staffaudit'||t==='Журнал сотрудников'){
       if(!['chief','dev'].includes(u.role)) return send('Недостаточно прав.');
       const rows=db.prepare('SELECT a.*,u.full_name FROM staff_audit a LEFT JOIN users u ON u.id=a.actor_id ORDER BY a.id DESC LIMIT 30').all();
       return send(rows.map(x=>new Date(x.created).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' · '+(x.full_name||'—')+' · '+({create:'Создал',enable:'Восстановил доступ',disable:'Отключил доступ'}[x.action]||x.action)+' · '+x.target_login).join('\n')||'Журнал пуст.');
@@ -250,7 +246,7 @@ async function startBot(db,hash){
     const rows=docs('items').filter(x=>[x.pn,x.code,x.ext,x.name].some(v=>norm(v).includes(q))).slice(0,20);
     return send(rows.map(x=>[x.pn,x.name,x.code].filter(Boolean).join(' · ')+'\nОстаток: '+(x.qty??0)+' '+(x.unit||'шт')+'\nРасположение: '+location(x)).join('\n\n')||'Детали не найдены.');
   }
-  const kitText=k=>String(k.name).slice(0,1000)+'\nСтатус: '+({new:'Новая',assembling:'Сборка',in_work:'В работе',returning:'Возврат'}[k.status]||k.status)+'\nПрогресс: '+(k.done??0)+'/'+(k.total??k.lines?.length??0)+'\nОтветственный: '+(k.assembler?.full_name||'Не назначен')+(k.assignment_history?.length?'\nПоследнее назначение: '+(k.assignment_history.at(-1).by?.full_name||'—'):'');
+  const kitText=k=>String(k.name).slice(0,1000)+'\nСтатус: '+({new:'Новая',assembling:'Сборка',in_work:'В работе',returning:'Возврат',closed:'Закрыта'}[k.status]||k.status)+'\nПрогресс: '+(k.done??0)+'/'+(k.total??k.lines?.length??0)+'\nОтветственный: '+(k.assembler?.full_name||'Не назначен')+(k.assignment_history?.length?'\nПоследнее назначение: '+(k.assignment_history.at(-1).by?.full_name||'—'):'');
   async function callback(q){
     const u=db.prepare('SELECT * FROM users WHERE tg_chat_id=? AND active=1').get(String(q.from.id));
     const answer=text=>call('answerCallbackQuery',{callback_query_id:q.id,text,show_alert:true});
