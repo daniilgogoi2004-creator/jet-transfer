@@ -108,7 +108,11 @@ app.post('/api/kits/:id/assignment',(req,res)=>{
   for(const send of waiting) send();
   res.json({ok:true,kit});
 });
-app.get('/api/assignees',(req,res)=>res.json(db.prepare('SELECT login,full_name,position FROM users WHERE active=1 ORDER BY full_name').all()));
+app.get('/api/assignees',(req,res)=>res.json(db.prepare('SELECT id,login,full_name,position FROM users WHERE active=1 ORDER BY full_name').all()));
+const teamTasks=require('./team-tasks');
+app.get('/api/tasks',(req,res)=>res.json(teamTasks.list()));
+app.post('/api/tasks',(req,res)=>res.status(201).json(teamTasks.create.immediate(req.body,req.user)));
+app.patch('/api/tasks/:id/status',(req,res)=>res.json(teamTasks.change.immediate(req.params.id,req.body.status,req.user)));
 const admin=(req,res,next)=>req.user.role==='staff'?res.sendStatus(403):next();
 app.use('/api/users',admin);
 app.get('/api/users',(req,res)=>res.json(db.prepare('SELECT '+fields+' FROM users ORDER BY full_name').all()));

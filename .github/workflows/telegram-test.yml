@@ -1,7 +1,7 @@
 name: Telegram server tests
 on:
   push:
-    branches: [telegram-workflow, telegram-mini-app]
+    branches: [telegram-workflow, telegram-mini-app, feature/team-tasks]
   pull_request:
     branches: [main]
 jobs:
@@ -17,4 +17,4 @@ jobs:
           node-version: '20'
       - run: npm ci
       - run: node --check app.js && node --check store.js && node --check telegram.js && node --check telegram-auth.js
-      - run: node --test assignment.test.js telegram-auth.test.js telegram-webapp.test.js employee-migration.test.js
+      - run: node --test assignment.test.js telegram-auth.test.js telegram-webapp.test.js employee-migration.test.js team-tasks.test.js
