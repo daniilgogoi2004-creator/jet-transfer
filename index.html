@@ -12225,14 +12225,23 @@ function users(){
 }
 function userForm(){
   const u=editUser||{},fields=[['full_name','ФИО'],['position','Должность'],['specialization','Специализация'],['experience_years','Стаж (лет)'],['login','Логин'],['password',u.id?'Новый пароль (для сброса)':'Пароль']];
-  return back('Пользователи','users')+'<h1>'+(!u.id?'Новый пользователь':'Изменить пользователя')+'</h1><form id="user-edit">'+fields.map(([name,label])=>'<div class="field"><label>'+label+'<input name="'+name+'" value="'+esc(String(u[name]??''))+'" '+(name==='password'?'type="password" minlength="8" autocomplete="new-password"':'')+' '+((name==='password'&&u.id)||['specialization','experience_years'].includes(name)?'':'required')+'></label></div>').join('')+'<label>Роль <select name="role">'+(account.role==='dev'?['staff','chief','dev']:['staff','chief']).map(r=>'<option '+(u.role===r?'selected':'')+'>'+r+'</option>').join('')+'</select></label><button class="btn pri wide">Сохранить</button></form>';
+  const field=([name,label])=>{
+    const value=esc(String(u[name]??''));
+    const control=name==='specialization'?'<textarea name="specialization" maxlength="2000" rows="4">'+value+'</textarea>':
+      '<input name="'+name+'" value="'+(name==='password'?'':value)+'" '+(name==='password'?'type="password" minlength="8" autocomplete="new-password"':name==='experience_years'?'type="number" min="0" max="100" step="1" inputmode="numeric"':'')+' '+((name==='password'&&u.id)||name==='experience_years'?'':'required')+'>';
+    return '<div class="field"><label>'+label+control+'</label></div>';
+  };
+  return back('Сотрудники','users')+'<h1>'+(!u.id?'Новый сотрудник':'Редактировать сотрудника')+'</h1><form id="user-edit">'+fields.map(field).join('')+'<label>Роль <select name="role">'+(account.role==='dev'?['staff','chief','dev']:['staff']).map(r=>'<option '+(u.role===r?'selected':'')+'>'+r+'</option>').join('')+'</select></label><button class="btn pri wide">Сохранить</button></form>';
 }
 async function showUsers(){userList=await api('users');go('users')}
 document.addEventListener('change',e=>{if(hosted&&kitDraft&&['kit-name','kit-who'].includes(e.target.id))kitSave()});
 document.addEventListener('submit',async e=>{
   if(e.target.id!=='user-edit')return;e.preventDefault();
+  const submit=e.target.querySelector('button[type="submit"],button:not([type])');
+  if(submit?.disabled)return;
+  if(submit)submit.disabled=true;
   const b=Object.fromEntries(new FormData(e.target));if(!b.password)delete b.password; b.experience_years=b.experience_years===''?null:Number(b.experience_years);
-  try{await api(editUser?'users/'+editUser.id:'users',b,editUser?'PATCH':'POST');await showUsers()}catch(err){toast(err.message)}
+  try{await api(editUser?'users/'+editUser.id:'users',b,editUser?'PATCH':'POST');await showUsers()}catch(err){toast(err.message)}finally{if(submit)submit.disabled=false}
 });
 document.addEventListener('click',async e=>{
   const action=e.target.closest('[data-account]')?.dataset.account;if(!action)return;
