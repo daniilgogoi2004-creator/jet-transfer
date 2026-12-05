@@ -320,7 +320,7 @@ async function startBot(db,hash){
       if(db.prepare('SELECT 1 FROM bot_group_events WHERE chat=? AND kind=? AND kit=?').get(group,n.kind,n.kit_id)) continue;
       const k=docs('kits').find(x=>x.id===n.kit_id);
       if(!k|| (k.status==='closed'&&n.kind!=='closed')) continue;
-      const title={shortage:'Требуется закупка / проверка наличия',in_work:'Сборка завершена',closed:'Заявка закрыта'}[n.kind];
+      const title={shortage:'Требуется закупка / проверка наличия',in_work:'Заявка взята в работу',closed:'Заявка закрыта'}[n.kind];
       await call('sendMessage',{chat_id:group,text:title+'\n'+kitText(k)});
       db.prepare('INSERT OR IGNORE INTO bot_group_events VALUES(?,?,?)').run(group,n.kind,n.kit_id);
     }
