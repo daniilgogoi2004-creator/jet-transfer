@@ -177,7 +177,7 @@ input,select{background:#101a25;border-color:var(--line);min-height:48px}.search
 @media(min-width:980px){#app:has(.home-layout),.top .wrap{max-width:1170px}.top .wrap{justify-content:flex-start}.home-layout{display:grid;grid-template-columns:minmax(300px,.84fr) minmax(460px,1.16fr);gap:32px;align-items:start}.home-rack:first-child{margin-top:0}.home-start .stats{margin-top:24px}.home-rack{padding:22px}.bnav .wrap{max-width:620px}.sh .n{font-size:20px}}
 @media(hover:hover){.btn:hover,.card:hover,.label-tile:hover{border-color:#7094b1}.scan:hover,.btn.pri:hover{background:#326e9e}.bin:hover{filter:brightness(1.15)}}
 }
-</style>
+.task-tabs{display:flex;gap:8px;margin:12px 0}.task-tabs>*{flex:1}.task-card{overflow-wrap:anywhere}.task-card progress{width:100%;accent-color:var(--ok)}.task-member{display:flex;justify-content:space-between;gap:8px}.task-dialog{width:min(480px,calc(100% - 24px));max-height:85dvh;overflow:auto;background:var(--bg);color:var(--ink)}.task-create{display:grid;gap:12px}.task-create label{display:grid;gap:4px}.task-create fieldset label{display:flex;align-items:center}.task-create input:not([type=checkbox]),.task-create textarea,.task-create select,.task-card select{width:100%;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit}.task-dialog::backdrop{background:#0009}</style>
 <style>
 @media screen {
 :root{--bg:#0b0e11;--surface:#121619;--surface-raised:#1e2328;--line:#89939c;--line2:#464d54;--acc:#b7d5e6;--mute:#c2c8cd;--dim:#9ca5ad;--pri:#243039;--warn:#f29269}
@@ -12834,10 +12834,36 @@ function overview(){
     ${workRows(rows.slice(0,5))||'<p class="note">Активных заявок пока нет</p>'}</section>
     <details class="crm-mobile-links"><summary>Разделы CRM</summary><button class="btn" data-nav="tasks">Задачи</button><button class="btn" data-nav="aircraft">Воздушные суда</button>${manager()?button('Сотрудники','users'):''}</details>`+home();
 }
-function tasks(){
-  const rows=activeWork();
-  return back('Обзор','overview')+'<h1>Задачи по заявкам</h1>'+ (workRows(rows)||'<p class="empty">Открытых задач пока нет</p>');
+let taskRows=[],taskPeople=[],taskFilter='mine',taskLoaded=false,taskLoading=false,taskError='';
+const taskStatus={new:'Новая',working:'В работе',done:'Выполнена'};
+async function refreshTasks(){
+ if(taskLoading)return;taskLoading=true;
+ try{[taskRows,taskPeople]=await Promise.all([api('tasks'),api('assignees')]);taskError='';}
+ catch(e){taskError=e.message;}
+ finally{taskLoaded=true;taskLoading=false;if(st.view==='tasks')render();}
 }
+function tasks(){
+ if(!hosted)return back('Обзор','overview')+'<h1>Задачи по заявкам</h1>'+workRows(activeWork());
+ if(!taskLoaded&&!taskLoading)refreshTasks();
+ const rows=taskRows.filter(t=>taskFilter==='done'?t.members.every(m=>m.status==='done'):taskFilter==='all'||t.members.some(m=>m.user_id===account.id&&m.status!=='done'));
+ return back('Обзор','overview')+'<h1>Задачи команды</h1><div class="task-tabs">'+[['mine','Мои'],['all','Все'],['done','Выполненные']].map(([k,v])=>'<button class="btn '+(taskFilter===k?'pri':'')+'" data-task-filter="'+k+'">'+v+'</button>').join('')+'</div><button class="btn wide pri" data-task-new>+ Создать задачу</button><button class="btn wide" data-task-refresh>Обновить</button>'+(taskError?'<p role="alert">'+esc(taskError)+'</p>':'')+'<div class="employee-grid">'+rows.map(t=>{
+ const done=t.members.filter(m=>m.status==='done').length,mine=t.members.find(m=>m.user_id===account.id);
+ return '<article class="box task-card"><small>'+esc(({high:'Высокий',normal:'Обычный',low:'Низкий'})[t.priority]||'')+' · '+esc(t.due||'Без срока')+'</small><h3>'+esc(t.title)+'</h3><p style="white-space:pre-wrap">'+esc(t.description)+'</p><small>Автор: '+esc(t.creator_name)+'</small><p>Выполнено '+done+' из '+t.members.length+'</p><progress max="'+t.members.length+'" value="'+done+'"></progress>'+t.members.map(m=>'<p class="task-member"><span>'+esc(m.full_name)+'</span><small>'+taskStatus[m.status]+'</small></p>').join('')+(mine?'<select aria-label="Мой статус" data-task-status="'+esc(t.id)+'">'+Object.entries(taskStatus).map(([k,v])=>'<option value="'+k+'" '+(mine.status===k?'selected':'')+'>'+v+'</option>').join('')+'</select>':'')+'</article>';
+ }).join('')+'</div>'+(!rows.length?'<p class="empty">'+(taskLoading?'Загрузка…':'Нет задач')+'</p>':'')+'<details><summary>Задачи по складским заявкам</summary>'+workRows(activeWork())+'</details>';
+}
+document.addEventListener('click',async e=>{
+ const b=e.target.closest('[data-task-filter],[data-task-refresh],[data-task-new]');
+ if(!b)return;
+ if(b.hasAttribute('data-task-filter')){taskFilter=b.dataset.taskFilter;render();return;}
+ if(b.hasAttribute('data-task-refresh')){refreshTasks();return;}
+ if(taskLoading)return;
+ const d=document.createElement('dialog');d.className='box task-dialog';
+ d.innerHTML='<form class="task-create"><h2>Новая задача</h2><label>Название<input name="title" required maxlength="200"></label><label>Описание<textarea name="description" maxlength="4000"></textarea></label><label>Срок<input type="date" name="due"></label><label>Приоритет<select name="priority"><option value="normal">Обычный</option><option value="high">Высокий</option><option value="low">Низкий</option></select></label><fieldset><legend>Исполнители</legend><label><input type="checkbox" name="all"> Вся команда</label>'+taskPeople.map(p=>'<label><input type="checkbox" name="member" value="'+Number(p.id)+'"> '+esc(p.full_name)+'</label>').join('')+'</fieldset><p role="alert"></p><button class="btn wide pri">Создать</button><button type="button" class="btn wide" data-close>Отмена</button></form>';
+ document.body.append(d);d.addEventListener('close',()=>d.remove());d.querySelector('[data-close]').onclick=()=>d.close();
+ d.querySelector('form').onsubmit=async ev=>{ev.preventDefault();const f=ev.currentTarget,fd=new FormData(f),submit=f.querySelector('button');submit.disabled=true;try{await api('tasks',{title:fd.get('title'),description:fd.get('description'),due:fd.get('due')||null,priority:fd.get('priority'),assignees:fd.has('all')?'all':fd.getAll('member').map(Number)});d.close();taskFilter='all';refreshTasks();}catch(err){f.querySelector('[role=alert]').textContent=err.message;submit.disabled=false;}};
+ d.showModal();
+});
+document.addEventListener('change',async e=>{const el=e.target;if(!el.matches('[data-task-status]'))return;el.disabled=true;try{await api('tasks/'+encodeURIComponent(el.dataset.taskStatus)+'/status',{status:el.value},'PATCH');}catch(err){alert(err.message);}finally{refreshTasks();}});
 function aircraft(){
   const byBoard=new Map();
   for(const row of activeWork()){
