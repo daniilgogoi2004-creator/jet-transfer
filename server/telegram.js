@@ -8,7 +8,7 @@ async function startBot(db,hash){
   async function call(method,body){
     const res=await tgFetch('https://api.telegram.org/bot'+process.env.BOT_TOKEN+'/'+method,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(35000)});
     const result=await res.json();
-    if(!result.ok) throw Error('Telegram временно недоступен');
+    if(!result.ok) throw Error(String(result.description||'Telegram временно недоступен').slice(0,300));
     return result.result;
   }
   db.exec('CREATE TABLE IF NOT EXISTS bot_state(id INTEGER PRIMARY KEY,offset INTEGER); INSERT OR IGNORE INTO bot_state VALUES(1,0)');
@@ -30,15 +30,27 @@ async function startBot(db,hash){
       const row=db.prepare("SELECT data FROM docs WHERE col='items' AND id=?").get(id);
       if(!row?.data) return send('Отправьте фото с ID пакета в подписи.');
       const f=await call('getFile',{file_id:m.photo.at(-1).file_id});
-      if(!f.file_path||f.file_size>5000000) return send('Фото слишком большое.');
+      if(!f.file_path||f.file_size>307200) return send('Фото слишком большое.');
       const response=await tgFetch('https://api.telegram.org/file/bot'+process.env.BOT_TOKEN+'/'+f.file_path,{signal:AbortSignal.timeout(30000)});
       if(!response.ok) return send('Не удалось получить фото.');
       const jpeg=Buffer.from(await response.arrayBuffer());
-      if(jpeg.length>5000000||jpeg[0]!==255||jpeg[1]!==216) return send('Требуется JPEG до 5 МБ.');
+      if(jpeg.length>307200||jpeg[0]!==255||jpeg[1]!==216||jpeg.at(-2)!==255||jpeg.at(-1)!==217) return send('Требуется JPEG до 300 КиБ.');
       db.prepare('INSERT OR REPLACE INTO bot_photos VALUES(?,?,?,?,?)').run(u.id,id,JSON.parse(row.data).photoVersion||0,jpeg,Date.now()+300000);
       return send('Фото для пакета '+id+'\n/confirmphoto — сохранить\n/cancelphoto — отменить');
     }
     const t=m.text.trim();
+    const photoCmd=t.match(/^\/photo\s+(\S+)$/);
+    if(photoCmd){
+      const p=db.prepare('SELECT jpeg FROM package_photos WHERE id=?').get(photoCmd[1]);
+      if(!p) return send('Фото пакета не найдено.');
+      const form=new FormData();
+      form.append('chat_id',String(m.chat.id));
+      form.append('photo',new Blob([p.jpeg],{type:'image/jpeg'}),'package.jpg');
+      const response=await tgFetch('https://api.telegram.org/bot'+process.env.BOT_TOKEN+'/sendPhoto',{method:'POST',body:form,signal:AbortSignal.timeout(35000)});
+      const result=await response.json();
+      if(!result.ok)return send('Не удалось отправить фото.');
+      return;
+    }
     if(t==='/cancelphoto'){db.prepare('DELETE FROM bot_photos WHERE user_id=?').run(u.id);return send('Отменено.');}
     if(t==='/confirmphoto'){
       if(u.role!=='dev') return send('Недостаточно прав.');
