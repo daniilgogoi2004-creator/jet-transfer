@@ -22,9 +22,15 @@ async function startBot(db,hash){
     if(t.startsWith('/start')||t==='/help') return send('Jet Transfer — '+u.full_name+'\nВыберите раздел или отправьте P/N детали.');
     if(t==='Профиль') return send(u.full_name+'\n'+u.position+'\nРоль: '+u.role.toUpperCase());
     if(t==='Поиск деталей') return send('Отправьте P/N, код пакета или название детали.');
+    const staffCmd=t.match(/^\/(disable|enable)\s+(\S+)$/);
+    if(staffCmd){
+      if(!['chief','dev'].includes(u.role)) return send('Недостаточно прав.');
+      const changed=db.prepare("UPDATE users SET active=?,updated=? WHERE login=? AND role='staff' AND id<>?").run(staffCmd[1]==='enable'?1:0,Date.now(),staffCmd[2],u.id);
+      return send(changed.changes?'Доступ сотрудника обновлён.':'Сотрудник не найден или изменение запрещено.');
+    }
     if(t==='Сотрудники'){
       if(u.role==='staff') return send('Недостаточно прав.');
-      return send(db.prepare('SELECT full_name,position,role FROM users WHERE active=1 ORDER BY full_name').all().map(x=>x.full_name+' — '+x.position+' ('+x.role+')').join('\n')||'Нет сотрудников.');
+      return send(db.prepare('SELECT login,full_name,position,role,active FROM users ORDER BY full_name').all().map(x=>x.full_name+' — '+x.position+' ('+x.role+') · '+(x.active?'Активен':'Отключён')+(x.role==='staff'?'\n/'+(x.active?'disable':'enable')+' '+x.login:'')).join('\n')||'Нет сотрудников.');
     }
     const cmd=t.match(/^\/(take|release|assign)\s+(\S+)(?:\s+(\S+))?$/);
     if(cmd){
