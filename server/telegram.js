@@ -1,5 +1,5 @@
 'use strict';
-const {assignKit,transact}=require('./store');
+const {assignKit,transact,setPhoto}=require('./store');
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function startBot(db,hash){
   if(!process.env.BOT_TOKEN) return;
@@ -11,15 +11,37 @@ async function startBot(db,hash){
   }
   db.exec('CREATE TABLE IF NOT EXISTS bot_state(id INTEGER PRIMARY KEY,offset INTEGER); INSERT OR IGNORE INTO bot_state VALUES(1,0)');
   db.exec('CREATE TABLE IF NOT EXISTS bot_edits(user_id INTEGER PRIMARY KEY,data TEXT,expires INTEGER)');
+  db.exec('CREATE TABLE IF NOT EXISTS bot_photos(user_id INTEGER PRIMARY KEY,item TEXT,version INTEGER,jpeg BLOB,expires INTEGER)');
   const norm=s=>String(s??'').toUpperCase().replace(/[\s\-–—_./]/g,'');
   const docs=col=>db.prepare('SELECT data FROM docs WHERE col=? AND data IS NOT NULL').all(col).map(r=>JSON.parse(r.data));
   const menu=u=>({keyboard:[['Заявки','Поиск деталей'],['Профиль',...(u.role==='staff'?[]:['Сотрудники','Отчёт'])]],resize_keyboard:true});
   async function reply(m){
-    if(m?.chat?.type!=='private'||!m.text) return;
+    if(m?.chat?.type!=='private'||(!m.text&&!m.photo)) return;
     const u=db.prepare('SELECT id,login,full_name,position,role FROM users WHERE tg_chat_id=? AND active=1').get(String(m.chat.id));
     const send=async text=>{for(let i=0;i<text.length;i+=3500) await call('sendMessage',{chat_id:m.chat.id,text:text.slice(i,i+3500),...(u?{reply_markup:menu(u)}:{})});};
     if(!u) return send('Привяжите Telegram в профиле приложения Jet Transfer.');
+    if(m.photo){
+      if(u.role!=='dev') return send('Недостаточно прав.');
+      const id=(m.caption||'').trim();
+      const row=db.prepare("SELECT data FROM docs WHERE col='items' AND id=?").get(id);
+      if(!row?.data) return send('Отправьте фото с ID пакета в подписи.');
+      const f=await call('getFile',{file_id:m.photo.at(-1).file_id});
+      if(!f.file_path||f.file_size>5000000) return send('Фото слишком большое.');
+      const response=await fetch('https://api.telegram.org/file/bot'+process.env.BOT_TOKEN+'/'+f.file_path,{signal:AbortSignal.timeout(30000)});
+      if(!response.ok) return send('Не удалось получить фото.');
+      const jpeg=Buffer.from(await response.arrayBuffer());
+      if(jpeg.length>5000000||jpeg[0]!==255||jpeg[1]!==216) return send('Требуется JPEG до 5 МБ.');
+      db.prepare('INSERT OR REPLACE INTO bot_photos VALUES(?,?,?,?,?)').run(u.id,id,JSON.parse(row.data).photoVersion||0,jpeg,Date.now()+300000);
+      return send('Фото для пакета '+id+'\n/confirmphoto — сохранить\n/cancelphoto — отменить');
+    }
     const t=m.text.trim();
+    if(t==='/cancelphoto'){db.prepare('DELETE FROM bot_photos WHERE user_id=?').run(u.id);return send('Отменено.');}
+    if(t==='/confirmphoto'){
+      if(u.role!=='dev') return send('Недостаточно прав.');
+      const p=db.prepare('DELETE FROM bot_photos WHERE user_id=? AND expires>? RETURNING *').get(u.id,Date.now());
+      if(!p) return send('Нет ожидающего фото.');
+      try{setPhoto.immediate(p.item,p.jpeg,p.version);return send('Фото сохранено.');}catch(e){return send(e.status?e.message:'Ошибка сохранения.');}
+    }
     if(t.startsWith('/start')||t==='/help') return send('Jet Transfer — '+u.full_name+'\nВыберите раздел или отправьте P/N детали.');
     if(t==='/report'||t==='Отчёт') return u.role==='staff'?send('Недостаточно прав.'):send(report());
     if(t==='Профиль') return send(u.full_name+'\n'+u.position+'\nРоль: '+u.role.toUpperCase());
