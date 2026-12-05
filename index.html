@@ -12224,7 +12224,7 @@ function users(){
   }).join('')+'</div>';
 }
 function userForm(){
-  const u=editUser||{},fields=[['full_name','ФИО'],['position','Должность'],['specialization','Специализация'],['experience_years','Стаж (лет)'],['login','Логин'],['password',u.id?'Новый пароль (для сброса)':'Пароль']];
+  const u=editUser||{},fields=[['full_name','ФИО'],['position','Должность'],['login','Логин'],['specialization','Специализация'],['experience_years','Стаж (лет)'],['password',u.id?'Новый пароль (для сброса)':'Пароль']];
   const field=([name,label])=>{
     const value=esc(String(u[name]??''));
     const control=name==='specialization'?'<textarea name="specialization" maxlength="2000" rows="4">'+value+'</textarea>':
