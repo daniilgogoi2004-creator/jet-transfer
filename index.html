@@ -12234,13 +12234,24 @@ function notifications(){return back('Профиль','profile')+'<h1>Уведо
 let userList=[],editUser=null;
 function employeeCard(u,controls=''){
   const initials=String(u.full_name||'').trim().split(/\s+/).slice(0,2).map(x=>x[0]||'').join('').toUpperCase();
-  return '<article class="employee-card"><div class="employee-head"><div class="employee-avatar">'+esc(initials)+'</div><div><h2>'+esc(u.full_name)+'</h2><p>'+esc(u.position||'Должность не указана')+'</p></div></div><div class="employee-meta"><div><small>Стаж</small><strong>'+esc(u.experience||'Не указан')+'</strong></div><div><small>Подразделение</small><strong>'+esc(u.department||'Не указано')+'</strong></div></div>'+(u.responsibilities?'<p class="employee-responsibilities">'+esc(u.responsibilities)+'</p>':'')+'<div class="employee-status"><span>Учётная запись</span><span>'+ (u.active===false||u.active===0?'Отключена':'Активна')+'</span></div><div class="employee-status"><span>Telegram</span><span>'+ (u.telegram_linked?'Подключён':u.telegram_linked===false?'Не подключён':'Не указан')+'</span></div>'+controls+'</article>';
+  return '<article class="employee-card"><div class="employee-head"><div class="employee-avatar">'+esc(initials)+'</div><div><h2>'+esc(u.full_name)+'</h2><p>'+esc(u.position||'Должность не указана')+'</p></div></div><div class="employee-meta"><div><small>Стаж</small><strong>'+esc(u.experience||'Не указан')+'</strong></div><div><small>Подразделение</small><strong>'+esc(u.department||'Не указано')+'</strong></div></div>'+(u.responsibilities?'<p class="employee-responsibilities">'+esc(u.responsibilities)+'</p>':'')+'<div class="employee-status"><span>Учётная запись</span><span>'+ (u.active===false||u.active===0?'Отключена':'Активна')+'</span></div><div class="employee-status"><span>Telegram</span><span>'+ (u.telegram_linked?'Подключён':u.telegram_linked===false?'Не подключён':'Не указан')+'</span></div>'+(hosted?'<button class="btn wide" data-employee-history="'+esc(u.login)+'">История деятельности</button>':'')+controls+'</article>';
 }
 function users(){return back('Профиль','profile')+'<h1>Сотрудники</h1>'+button('Добавить сотрудника','add')+'<div class="employee-grid">'+userList.map(u=>employeeCard(u,u.role==='dev'&&account.role!=='dev'?'':'<div class="employee-actions">'+button('Редактировать профиль','edit-'+u.id)+button(u.active?'Отключить':'Включить','active-'+u.id)+'</div>')).join('')+'</div>'}
 function userForm(){
   const u=editUser||{},fields=[['full_name','ФИО'],['position','Должность'],['experience','Стаж'],['department','Подразделение'],['responsibilities','Зоны ответственности'],['login','Логин'],['password',u.id?'Новый пароль (для сброса)':'Пароль']];
   return back('Пользователи','users')+'<h1>'+(!u.id?'Новый пользователь':'Изменить пользователя')+'</h1><form id="user-edit">'+fields.map(([name,label])=>'<div class="field"><label>'+label+'<input name="'+name+'" value="'+esc(u[name]||'')+'" '+(name==='password'?'type="password" minlength="8" autocomplete="new-password"':'')+' '+(['experience','department','responsibilities'].includes(name)||name==='password'&&u.id?'':'required')+'></label></div>').join('')+'<label>Роль <select name="role">'+(account.role==='dev'?['staff','chief','dev']:['staff','chief']).map(r=>'<option '+(u.role===r?'selected':'')+'>'+r+'</option>').join('')+'</select></label><button class="btn pri wide">Сохранить</button></form>';
 }
+document.addEventListener('click',async e=>{
+ const b=e.target.closest('[data-employee-history]');if(!b)return;
+ const login=b.dataset.employeeHistory;b.disabled=true;
+ try{
+  const [log,tasks]=await Promise.all([fullHistory(),api('tasks')]);
+  const own=log.filter(x=>x.by?.login===login),assigned=tasks.filter(x=>x.assignee_login===login);
+  const d=document.createElement('dialog');d.className='employee-card';d.style.cssText='width:min(92vw,640px);max-height:85vh;overflow:auto;color:inherit';
+  d.innerHTML='<h2>История деятельности</h2><p>Задачи: '+assigned.length+' · выполнено: '+assigned.filter(x=>x.status==='done').length+'</p>'+assigned.map(x=>'<p>'+esc(x.title)+' · '+esc(({assigned:'Назначена',working:'В работе',review:'На проверке',done:'Выполнена'})[x.status]||x.status)+'</p>').join('')+'<h3>Складские операции · '+own.length+'</h3>'+own.slice(0,100).map(x=>'<p>'+esc(String(x.t||''))+' · '+esc(x.note||x.act||'')+'</p>').join('')+(own.length>100?'<p>Показаны последние 100 операций</p>':'')+'<button class="btn wide" data-close-employee>Закрыть</button>';
+  document.body.append(d);d.querySelector('[data-close-employee]').onclick=()=>d.close();d.addEventListener('close',()=>d.remove(),{once:true});d.showModal();
+ }catch(err){toast(err.message)}finally{b.disabled=false}
+});
 async function showUsers(){userList=await api('users');go('users')}
 document.addEventListener('change',e=>{if(hosted&&kitDraft&&['kit-name','kit-who'].includes(e.target.id))kitSave()});
 document.addEventListener('submit',async e=>{
