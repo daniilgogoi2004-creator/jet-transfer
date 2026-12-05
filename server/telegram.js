@@ -391,6 +391,7 @@ async function startBot(db,hash){
   }
   // Queue one private task digest per recipient per Moscow calendar day.
   function taskReminders(){
+    db.exec('CREATE TABLE IF NOT EXISTS bot_task_daily(day TEXT NOT NULL,recipient INTEGER NOT NULL,PRIMARY KEY(day,recipient))');
     const hour=process.env.BOT_TASK_REPORT_HOUR;
     if(!/^(?:[01]?[0-9]|2[0-3])$/.test(hour||''))return;
     const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));
@@ -402,8 +403,12 @@ async function startBot(db,hash){
       const sql="SELECT t.*,u.full_name FROM staff_tasks t JOIN users u ON u.id=t.assignee WHERE t.status<>'done'";
       const rows=manager?db.prepare(sql+" ORDER BY t.due='' ,t.due").all():db.prepare(sql+" AND t.assignee=? ORDER BY t.due='',t.due").all(u.id);
       if(!rows.length)continue;
-      const body='Задачи на '+day+' · открыто: '+rows.length+'\\n'+rows.map(t=>(t.due&&t.due<day?'Просрочено · ':t.due===day?'Сегодня · ':'')+t.title+(manager?' — '+t.full_name:'')+(t.due?' · до '+t.due:'')+(t.status==='review'?' · на проверке':'')).join('\\n');
-      insert.run(Date.now(),'assignment:task:daily',body,'task-daily:'+day,u.id,u.id,'pending');
+      if(db.prepare('SELECT 1 FROM bot_task_daily WHERE day=? AND recipient=?').get(day,u.id))continue;
+      const body='Задачи на '+day+' · открыто: '+rows.length+'\n'+rows.map(t=>(t.due&&t.due<day?'Просрочено · ':t.due===day?'Сегодня · ':'')+t.title+(manager?' — '+t.full_name:'')+(t.due?' · до '+t.due:'')+(t.status==='review'?' · на проверке':'')).join('\n');
+      db.transaction(()=>{
+        const claimed=db.prepare('INSERT OR IGNORE INTO bot_task_daily VALUES(?,?)').run(day,u.id);
+        if(claimed.changes)insert.run(Date.now(),'assignment:task:daily',body,'task-daily:'+day,u.id,u.id,'pending');
+      })();
     }
   }
   poll();
