@@ -4,7 +4,7 @@ const bcrypt=require('bcrypt');
 const crypto=require('node:crypto');
 const path=require('node:path');
 const fs=require('node:fs');
-const {db,current,transact,fail,actor,setPhoto}=require('./store');
+const {db,current,transact,fail,actor,setPhoto,assignKit}=require('./store');
 const {startBot}=require('./telegram');
 const app=express(), root=path.resolve(__dirname,'..');
 const token=()=>crypto.randomBytes(32).toString('base64url');
@@ -85,13 +85,20 @@ app.post('/api/tx',(req,res)=>{
   for(const send of waiting) send();
   res.json(result);
 });
+app.post('/api/kits/:id/assignment',(req,res)=>{
+  const {action,targetLogin}=req.body;
+  const kit=assignKit.immediate(req.params.id,action,req.user,targetLogin);
+  for(const send of waiting) send();
+  res.json({ok:true,kit});
+});
+app.get('/api/assignees',(req,res)=>res.json(db.prepare('SELECT login,full_name,position FROM users WHERE active=1 ORDER BY full_name').all()));
 const admin=(req,res,next)=>req.user.role==='staff'?res.sendStatus(403):next();
 app.use('/api/users',admin);
 app.get('/api/users',(req,res)=>res.json(db.prepare('SELECT '+fields+' FROM users ORDER BY full_name').all()));
 app.post('/api/users',async(req,res)=>{
   const {full_name,position,role}=req.body, login=normalize(req.body.login);
   if(!login||!full_name?.trim()||typeof position!=='string'||!roleOK(role)) fail(400,'Проверь поля пользователя');
-  if(role==='dev'&&req.user.role!=='dev') fail(403,'Недостаточно прав');
+  if(role!=='staff'&&req.user.role!=='dev') fail(403,'Недостаточно прав');
   const digest=await password(req.body.password);
   if(session(req)?.role!==req.user.role) fail(403,'Права изменились');
   db.prepare('INSERT INTO users(login,full_name,position,role,pass_hash,created,updated) VALUES(?,?,?,?,?,?,?)').run(login,full_name.trim(),position,role,digest,Date.now(),Date.now());
@@ -101,7 +108,7 @@ app.patch('/api/users/:id',async(req,res)=>{
   const b=req.body,digest=b.password===undefined?null:await password(b.password);
   const u=db.prepare('SELECT * FROM users WHERE id=?').get(req.params.id);
   if(!u) fail(404,'Пользователь не найден');
-  if(session(req)?.role!==req.user.role || (req.user.role!=='dev'&&(u.role==='dev'||b.role==='dev'))) fail(403,'Недостаточно прав');
+  if(session(req)?.role!==req.user.role || (req.user.role!=='dev'&&(u.role!=='staff'||(b.role!==undefined&&b.role!=='staff')))) fail(403,'Недостаточно прав');
   const role=b.role??u.role, active=b.active??u.active, name=b.full_name??u.full_name,pos=b.position??u.position;
   if(!roleOK(role)||![0,1,true,false].includes(active)||typeof name!=='string'||!name.trim()||typeof pos!=='string') fail(400,'Проверь поля');
   db.transaction(()=>{

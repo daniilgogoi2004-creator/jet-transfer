@@ -1,18 +1,164 @@
 'use strict';
+const {assignKit,transact,setPhoto}=require('./store');
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function startBot(db,hash){
   if(!process.env.BOT_TOKEN) return;
+  const dispatcher=process.env.BOT_PROXY_URL?new (require('undici').ProxyAgent)(process.env.BOT_PROXY_URL):undefined;
+  const tgFetch=(url,options)=>fetch(url,{...options,...(dispatcher?{dispatcher}:{})});
   async function call(method,body){
-    const res=await fetch('https://api.telegram.org/bot'+process.env.BOT_TOKEN+'/'+method,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(35000)});
+    const res=await tgFetch('https://api.telegram.org/bot'+process.env.BOT_TOKEN+'/'+method,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(35000)});
     const result=await res.json();
     if(!result.ok) throw Error('Telegram временно недоступен');
     return result.result;
   }
   db.exec('CREATE TABLE IF NOT EXISTS bot_state(id INTEGER PRIMARY KEY,offset INTEGER); INSERT OR IGNORE INTO bot_state VALUES(1,0)');
+  db.exec('CREATE TABLE IF NOT EXISTS bot_edits(user_id INTEGER PRIMARY KEY,data TEXT,expires INTEGER)');
+  db.exec('CREATE TABLE IF NOT EXISTS bot_photos(user_id INTEGER PRIMARY KEY,item TEXT,version INTEGER,jpeg BLOB,expires INTEGER)');
+  db.exec('CREATE TABLE IF NOT EXISTS staff_audit(id INTEGER PRIMARY KEY,created INTEGER,actor_id INTEGER,target_login TEXT,action TEXT)');
+  const audit=(u,login,action)=>db.prepare('INSERT INTO staff_audit(created,actor_id,target_login,action) VALUES(?,?,?,?)').run(Date.now(),u.id,login,action);
+  const norm=s=>String(s??'').toUpperCase().replace(/[\s\-–—_./]/g,'');
+  const docs=col=>db.prepare('SELECT data FROM docs WHERE col=? AND data IS NOT NULL').all(col).map(r=>JSON.parse(r.data));
+  const menu=u=>({keyboard:[['Заявки','Поиск деталей'],['Профиль',...(u.role==='staff'?[]:['Сотрудники','Отчёт'])]],resize_keyboard:true});
+  async function reply(m){
+    if(m?.chat?.type!=='private'||(!m.text&&!m.photo)) return;
+    const u=db.prepare('SELECT id,login,full_name,position,role FROM users WHERE tg_chat_id=? AND active=1').get(String(m.chat.id));
+    const send=async text=>{for(let i=0;i<text.length;i+=3500) await call('sendMessage',{chat_id:m.chat.id,text:text.slice(i,i+3500),...(u?{reply_markup:menu(u)}:{})});};
+    if(!u) return send('Привяжите Telegram в профиле приложения Jet Transfer.');
+    if(m.photo){
+      if(u.role!=='dev') return send('Недостаточно прав.');
+      const id=(m.caption||'').trim();
+      const row=db.prepare("SELECT data FROM docs WHERE col='items' AND id=?").get(id);
+      if(!row?.data) return send('Отправьте фото с ID пакета в подписи.');
+      const f=await call('getFile',{file_id:m.photo.at(-1).file_id});
+      if(!f.file_path||f.file_size>5000000) return send('Фото слишком большое.');
+      const response=await tgFetch('https://api.telegram.org/file/bot'+process.env.BOT_TOKEN+'/'+f.file_path,{signal:AbortSignal.timeout(30000)});
+      if(!response.ok) return send('Не удалось получить фото.');
+      const jpeg=Buffer.from(await response.arrayBuffer());
+      if(jpeg.length>5000000||jpeg[0]!==255||jpeg[1]!==216) return send('Требуется JPEG до 5 МБ.');
+      db.prepare('INSERT OR REPLACE INTO bot_photos VALUES(?,?,?,?,?)').run(u.id,id,JSON.parse(row.data).photoVersion||0,jpeg,Date.now()+300000);
+      return send('Фото для пакета '+id+'\n/confirmphoto — сохранить\n/cancelphoto — отменить');
+    }
+    const t=m.text.trim();
+    if(t==='/cancelphoto'){db.prepare('DELETE FROM bot_photos WHERE user_id=?').run(u.id);return send('Отменено.');}
+    if(t==='/confirmphoto'){
+      if(u.role!=='dev') return send('Недостаточно прав.');
+      const p=db.prepare('DELETE FROM bot_photos WHERE user_id=? AND expires>? RETURNING *').get(u.id,Date.now());
+      if(!p) return send('Нет ожидающего фото.');
+      try{setPhoto.immediate(p.item,p.jpeg,p.version);return send('Фото сохранено.');}catch(e){return send(e.status?e.message:'Ошибка сохранения.');}
+    }
+    if(t.startsWith('/start')||t==='/help') return send('Jet Transfer — '+u.full_name+'\nВыберите раздел или отправьте P/N детали.');
+    if(t==='/report'||t==='Отчёт') return u.role==='staff'?send('Недостаточно прав.'):send(report());
+    if(t==='Профиль') return send(u.full_name+'\n'+u.position+'\nРоль: '+u.role.toUpperCase());
+    if(t==='Поиск деталей') return send('Отправьте P/N, код пакета или название детали.');
+    const create=t.match(/^\/newstaff\s+([a-zA-Z0-9._-]{3,40})\s+([^|]+)\|([^|]+)$/);
+    if(create){
+      if(!['chief','dev'].includes(u.role)) return send('Недостаточно прав.');
+      const login=create[1].toLowerCase(),name=create[2].trim(),position=create[3].trim();
+      if(!name||!position||name.length>120||position.length>120) return send('Проверьте поля.');
+      const bcrypt=require('bcrypt'),crypto=require('node:crypto');
+      const digest=await bcrypt.hash(crypto.randomBytes(32).toString('base64url'),12);
+      const fresh=db.prepare('SELECT role FROM users WHERE id=? AND active=1').get(u.id);
+      if(!fresh||!['chief','dev'].includes(fresh.role)) return send('Права изменились.');
+      try{
+        db.transaction(()=>{db.prepare("INSERT INTO users(login,full_name,position,role,pass_hash,created,updated) VALUES(?,?,?,'staff',?,?,?)").run(login,name,position,digest,Date.now(),Date.now());audit(u,login,'create');})();
+        return send('Профиль '+login+' создан. Установите пароль сотруднику через защищённый интерфейс сайта.');
+      }catch(e){return send(e.code==='SQLITE_CONSTRAINT_UNIQUE'?'Логин занят.':'Ошибка создания.');}
+    }
+    if(t==='/staffaudit'){
+      if(!['chief','dev'].includes(u.role)) return send('Недостаточно прав.');
+      const rows=db.prepare('SELECT a.*,u.full_name FROM staff_audit a LEFT JOIN users u ON u.id=a.actor_id ORDER BY a.id DESC LIMIT 30').all();
+      return send(rows.map(x=>new Date(x.created).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' · '+(x.full_name||'—')+' · '+({create:'Создал',enable:'Восстановил доступ',disable:'Отключил доступ'}[x.action]||x.action)+' · '+x.target_login).join('\n')||'Журнал пуст.');
+    }
+    const staffCmd=t.match(/^\/(disable|enable)\s+(\S+)$/);
+    if(staffCmd){
+      if(!['chief','dev'].includes(u.role)) return send('Недостаточно прав.');
+      const changed=db.transaction(()=>{const result=db.prepare("UPDATE users SET active=?,updated=? WHERE login=? AND role='staff' AND id<>? AND active<>?").run(staffCmd[1]==='enable'?1:0,Date.now(),staffCmd[2],u.id,staffCmd[1]==='enable'?1:0);if(result.changes){audit(u,staffCmd[2],staffCmd[1]);db.prepare('DELETE FROM sessions WHERE user_id=(SELECT id FROM users WHERE login=?)').run(staffCmd[2]);}return result;})();
+      return send(changed.changes?'Доступ сотрудника обновлён.':'Сотрудник не найден или изменение запрещено.');
+    }
+    if(t==='Сотрудники'){
+      if(u.role==='staff') return send('Недостаточно прав.');
+      await send('Создать профиль: /newstaff логин Имя Фамилия | Должность\nЖурнал: /staffaudit');
+      return send(db.prepare('SELECT login,full_name,position,role,active FROM users ORDER BY full_name').all().map(x=>x.full_name+' — '+x.position+' ('+x.role+') · '+(x.active?'Активен':'Отключён')+(x.role==='staff'?'\n/'+(x.active?'disable':'enable')+' '+x.login:'')).join('\n')||'Нет сотрудников.');
+    }
+    const cmd=t.match(/^\/(take|release|assign|join|leave)\s+(\S+)(?:\s+(\S+))?$/);
+    if(cmd){
+      try{
+        const k=assignKit.immediate(cmd[2],cmd[1],u,cmd[3]);
+        return send('Заявка: '+k.name+'\nОтветственный: '+(k.assembler?.full_name||'Не назначен'));
+      }catch(e){return send(e.status?e.message:'Не удалось изменить заявку.');}
+    }
+    if(t==='Заявки'||t==='/kits'){
+      const rows=docs('kits').filter(k=>k.status!=='closed').slice(0,30);
+      if(!rows.length) return send('Нет открытых заявок.');
+      for(const k of rows){
+        const buttons=[];
+        if(['new','assembling'].includes(k.status)){
+          if(k.assembler&&k.assembler.login!==u.login) buttons.push({text:(k.participants||[]).some(p=>p.login===u.login)?'Выйти из сборки':'Присоединиться',callback_data:((k.participants||[]).some(p=>p.login===u.login)?'leave:':'join:')+k.id});
+          if(!k.assembler) buttons.push({text:'Взять в работу',callback_data:'take:'+k.id});
+          if(k.assembler?.login===u.login||u.role!=='staff') buttons.push({text:'Освободить',callback_data:'release:'+k.id});
+          if(u.role!=='staff'||k.assembler?.login===u.login) buttons.push({text:'Назначить / передать',callback_data:'choose:'+k.id});
+        }
+        await call('sendMessage',{chat_id:m.chat.id,text:kitText(k),...(buttons.length?{reply_markup:{inline_keyboard:buttons.filter(b=>Buffer.byteLength(b.callback_data)<=64).map(b=>[b])}}:{})});
+      }
+      return;
+    }
+    const edit=t.match(/^\/edit\s+(\S+)\s+(name|description)\s+(.+)$/);
+    if(edit){
+      if(u.role!=='dev') return send('Недостаточно прав.');
+      const row=db.prepare("SELECT id,data,rev FROM docs WHERE col='items' AND id=? AND data IS NOT NULL").get(edit[1]);
+      if(!row||edit[3].length>500) return send('Пакет не найден или текст слишком длинный.');
+      const item=JSON.parse(row.data);
+      const pending={id:row.id,rev:row.rev,field:edit[2],value:edit[3]};
+      db.prepare('INSERT OR REPLACE INTO bot_edits VALUES(?,?,?)').run(u.id,JSON.stringify(pending),Date.now()+300000);
+      return send('Пакет: '+(item.pn||item.code||row.id)+'\nБыло: '+(item[edit[2]]||'—')+'\nБудет: '+edit[3]+'\n/confirmedit — подтвердить\n/canceledit — отменить');
+    }
+    if(t==='/canceledit'){db.prepare('DELETE FROM bot_edits WHERE user_id=?').run(u.id);return send('Отменено.');}
+    if(t==='/confirmedit'){
+      if(u.role!=='dev') return send('Недостаточно прав.');
+      const p=db.prepare('DELETE FROM bot_edits WHERE user_id=? AND expires>? RETURNING data').get(u.id,Date.now());
+      if(!p) return send('Нет ожидающего изменения.');
+      const e=JSON.parse(p.data);
+      const row=db.prepare("SELECT data FROM docs WHERE col='items' AND id=?").get(e.id);
+      if(!row?.data) return send('Пакет не найден.');
+      try{transact.immediate({reads:[{col:'items',id:e.id,rev:e.rev}],writes:[{col:'items',id:e.id,data:{...JSON.parse(row.data),[e.field]:e.value}}],adds:[{col:'log',data:{act:'catalog_edit',note:e.field+' → '+e.value,itemId:e.id}}]},u);return send('Сохранено.');}catch(err){return send(err.status?err.message:'Ошибка сохранения.');}
+    }
+    if(t==='/missing'){
+      if(u.role!=='dev') return send('Недостаточно прав.');
+      const rows=docs('items').filter(x=>!x.name||!x.description||!x.photoVersion);
+      return send('Требуют проверки: '+rows.length+'\n'+rows.slice(0,30).map(x=>(x.pn||x.code||x.id)+' — '+[!x.name?'название':'',!x.description?'описание':'',!x.photoVersion?'фото':''].filter(Boolean).join(', ')).join('\n'));
+    }
+    if(t.startsWith('/')) return send('Неизвестная команда. Используйте меню.');
+    const q=norm(t);if(q.length<2||t.length>150) return send('Введите минимум два символа.');
+    const rows=docs('items').filter(x=>[x.pn,x.code,x.ext,x.name].some(v=>norm(v).includes(q))).slice(0,20);
+    return send(rows.map(x=>[x.pn,x.name,x.code].filter(Boolean).join(' · ')+'\nОстаток: '+(x.qty??0)+' '+(x.unit||'шт')).join('\n\n')||'Детали не найдены.');
+  }
+  const kitText=k=>String(k.name).slice(0,1000)+'\nСтатус: '+({new:'Новая',assembling:'Сборка',in_work:'В работе',returning:'Возврат'}[k.status]||k.status)+'\nПрогресс: '+(k.done??0)+'/'+(k.total??k.lines?.length??0)+'\nОтветственный: '+(k.assembler?.full_name||'Не назначен')+(k.assignment_history?.length?'\nПоследнее назначение: '+(k.assignment_history.at(-1).by?.full_name||'—'):'');
+  async function callback(q){
+    const u=db.prepare('SELECT * FROM users WHERE tg_chat_id=? AND active=1').get(String(q.from.id));
+    const answer=text=>call('answerCallbackQuery',{callback_query_id:q.id,text,show_alert:true});
+    const privateChat=q.message?.chat?.type==='private'&&String(q.message.chat.id)===String(q.from.id);
+    const groupChat=!!process.env.BOT_GROUP_ID&&String(q.message?.chat?.id)===process.env.BOT_GROUP_ID&&/^(take|join|leave):/.test(String(q.data||''));
+    if(!u||(!privateChat&&!groupChat)) return answer('Нет доступа.');
+    const [action,id,target]=String(q.data||'').split(':');
+    try{
+      if(action==='choose'){
+        const k=docs('kits').find(x=>x.id===id);
+        if(!k||!['new','assembling'].includes(k.status)|| (u.role==='staff'&&k.assembler?.login!==u.login)) return answer('Нет доступа.');
+        const buttons=db.prepare('SELECT id,full_name FROM users WHERE active=1 ORDER BY full_name LIMIT 50').all().map(x=>[{text:x.full_name.slice(0,60),callback_data:'assign:'+id+':'+x.id}]).filter(b=>Buffer.byteLength(b[0].callback_data)<=64);
+        await call('answerCallbackQuery',{callback_query_id:q.id});
+        return call('sendMessage',{chat_id:q.message.chat.id,text:'Выберите исполнителя:',reply_markup:{inline_keyboard:buttons}});
+      }
+      const login=action==='assign'?db.prepare('SELECT login FROM users WHERE id=? AND active=1').pluck().get(target):undefined;
+      const k=assignKit.immediate(id,action,u,login);
+      await call('answerCallbackQuery',{callback_query_id:q.id,text:'Готово'});
+      if(groupChat) return;
+      await call('editMessageText',{chat_id:q.message.chat.id,message_id:q.message.message_id,text:kitText(k),reply_markup:{inline_keyboard:[]}});
+    }catch(e){await answer(e.status?e.message:'Не удалось выполнить действие.').catch(()=>{});}
+  }
   async function poll(){
     for(;;)try{
       const offset=db.prepare('SELECT offset FROM bot_state').pluck().get();
-      for(const u of await call('getUpdates',{offset,timeout:25,allowed_updates:['message']})){
+      for(const u of await call('getUpdates',{offset,timeout:25,allowed_updates:['message','callback_query']})){
         const m=u.message, code=m?.text?.match(/^\/start ([\w-]+)$/)?.[1];
         db.transaction(()=>{
           if(code && m.chat.type==='private'){
@@ -24,12 +170,51 @@ async function startBot(db,hash){
           }
           db.prepare('UPDATE bot_state SET offset=?').run(u.update_id+1);
         })();
+        try{if(u.callback_query) await callback(u.callback_query); else await reply(m);}catch{ /* delivery failure must not replay linking */ }
       }
     }catch{await delay(4000);}
   }
+  const group=process.env.BOT_GROUP_ID;
+  db.exec('CREATE TABLE IF NOT EXISTS bot_group_cards(chat TEXT,kit TEXT,message INTEGER,body TEXT,PRIMARY KEY(chat,kit))');
+  async function syncGroup(){
+    if(!group||!/^-[0-9]+$/.test(group)) return;
+    for(const k of docs('kits')){try{
+      const old=db.prepare('SELECT * FROM bot_group_cards WHERE chat=? AND kit=?').get(group,k.id);
+      if(!old&&k.status==='closed') continue;
+      const body=kitText(k)+(k.participants?.length?'\nУчастники: '+k.participants.map(p=>p.full_name).join(', '):'');
+      if(old?.body===body) continue;
+      const buttons=!k.assembler&&['new','assembling'].includes(k.status)&&Buffer.byteLength('take:'+k.id)<=64?[[{text:'Взять в работу',callback_data:'take:'+k.id}]]:k.assembler&&['new','assembling'].includes(k.status)&&Buffer.byteLength('join:'+k.id)<=64?[[{text:'Присоединиться',callback_data:'join:'+k.id},{text:'Выйти',callback_data:'leave:'+k.id}]]:[];
+      const payload={chat_id:group,text:body,reply_markup:{inline_keyboard:buttons}};
+      if(old){
+        try{await call('editMessageText',{...payload,message_id:old.message});}catch(e){if(!/message is not modified/i.test(e.message)) throw e;}
+        db.prepare('UPDATE bot_group_cards SET body=? WHERE chat=? AND kit=?').run(body,group,k.id);
+      }else{
+        const m=await call('sendMessage',payload);
+        db.prepare('INSERT INTO bot_group_cards VALUES(?,?,?,?)').run(group,k.id,m.message_id,body);
+      }
+    }catch(e){console.warn('Group card update failed:',k.id,e.message);}}
+  }
+  db.exec('CREATE TABLE IF NOT EXISTS bot_daily(day TEXT,recipient TEXT,PRIMARY KEY(day,recipient))');
+  const report=()=>{const rows=docs('kits').filter(k=>k.status!=='closed');return 'Сводка склада\nОткрытых заявок: '+rows.length+'\n\n'+rows.map(kitText).join('\n\n');};
+  async function daily(){
+    const hour=process.env.BOT_REPORT_HOUR;
+    if(!/^(?:[01]?[0-9]|2[0-3])$/.test(hour||'')) return;
+    const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'}).formatToParts(new Date());
+    const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));
+    if(Number(p.hour)<Number(hour)) return;
+    const day=p.year+'-'+p.month+'-'+p.day;
+    for(const u of db.prepare("SELECT id,tg_chat_id FROM users WHERE active=1 AND role='chief' AND tg_chat_id IS NOT NULL").all()){
+      if(db.prepare('SELECT 1 FROM bot_daily WHERE day=? AND recipient=?').get(day,u.id)) continue;
+      const body=report();
+      for(let i=0;i<body.length;i+=3500) await call('sendMessage',{chat_id:u.tg_chat_id,text:body.slice(i,i+3500)});
+      db.prepare('INSERT OR IGNORE INTO bot_daily VALUES(?,?)').run(day,u.id);
+    }
+  }
   poll();
   for(;;){
-    for(const n of db.prepare("SELECT n.id,n.text,u.tg_chat_id FROM notifications n JOIN users u ON u.id=n.recipient WHERE delivery='pending' AND active=1 AND role IN ('chief','dev') AND tg_chat_id IS NOT NULL ORDER BY n.id LIMIT 40").all()){
+    try{await daily();}catch{ /* retry */ }
+    try{await syncGroup();}catch{ /* retry on next cycle */ }
+    for(const n of db.prepare("SELECT n.id,n.text,u.tg_chat_id FROM notifications n JOIN users u ON u.id=n.recipient WHERE delivery='pending' AND active=1 AND (role IN ('chief','dev') OR n.kind LIKE 'assignment:%') AND tg_chat_id IS NOT NULL ORDER BY n.id LIMIT 40").all()){
       try{
         for(let i=0;i<n.text.length;i+=4000) await call('sendMessage',{chat_id:n.tg_chat_id,text:n.text.slice(i,i+4000)});
         db.prepare("UPDATE notifications SET delivery='sent' WHERE id=?").run(n.id);
