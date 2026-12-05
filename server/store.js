@@ -99,6 +99,10 @@ const assignKit=db.transaction((id,action,user,targetLogin)=>{
   }else fail(400,'Неизвестное действие');
   const updated={...k,assembler:next,t_updated:now(),assignment_history:[...(k.assignment_history||[]),{t:now(),by:actor(fresh),from:k.assembler||null,to:next,action}]};
   save('kits',id,updated);
+  if(next&&next.login!==owner){
+    const dest=db.prepare('SELECT id,tg_chat_id FROM users WHERE login=? AND active=1').get(next.login);
+    if(dest) db.prepare('INSERT INTO notifications(created,kind,text,kit_id,user_id_from,recipient,delivery) VALUES(?,?,?,?,?,?,?)').run(Date.now(),'assignment:'+crypto.randomUUID(),'Вам назначена заявка: '+k.name,id,fresh.id,dest.id,dest.tg_chat_id?'pending':null);
+  }
   return updated;
 });
 const cols=new Set(['items','bins','log','kits','purchaseRules','meta']);
