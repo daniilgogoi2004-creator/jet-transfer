@@ -105,15 +105,18 @@ async function startBot(db,hash){
         const x=d.choices.find(x=>x.label===t);if(!x)return ask('Выберите сотрудника или отмените.');
         d.target=x.login;d.step=21;put(d);return ask('Введите новое ФИО.');
       }
-      if(d.step===21||d.step===22){
-        if(!t||t.length>120||t.startsWith('/'))return ask('Введите значение до 120 символов.');
+      if(d.step===21||d.step===22||d.step===23){
+        if(!t||t.length>120||t.startsWith('/'))return ask('Введите корректное значение.');
         if(d.step===21){d.name=t;d.step=22;put(d);return ask('Введите новую должность.');}
-        d.position=t;d.step=23;put(d);return call('sendMessage',{chat_id:m.chat.id,text:d.name+'\n'+d.position+'\nСохранить изменения?',reply_markup:{keyboard:[['Подтвердить','Отмена']],resize_keyboard:true}});
+        if(d.step===22){d.position=t;d.step=23;put(d);return ask('Введите новый логин (3–40 латинских букв, цифр, точек, дефисов или подчёркиваний).');}
+        if(!/^[a-zA-Z0-9._-]{3,40}$/.test(t))return ask('Логин: 3–40 латинских букв, цифр, точек, дефисов или подчёркиваний.');
+        const login=t.toLowerCase();if(db.prepare('SELECT 1 FROM users WHERE login=? AND login<>?').get(login,d.target))return ask('Логин уже занят. Введите другой.');
+        d.login=login;d.step=24;put(d);return call('sendMessage',{chat_id:m.chat.id,text:d.name+'\\n'+d.position+'\\nЛогин: '+d.login+'\\nСохранить изменения?',reply_markup:{keyboard:[['Подтвердить','Отмена']],resize_keyboard:true}});
       }
-      if(d.step===23){
+      if(d.step===24){
         if(t!=='Подтвердить')return ask('Подтвердите или отмените.');
-        const changed=db.transaction(()=>{const fresh=db.prepare('SELECT role FROM users WHERE id=? AND active=1').get(u.id);if(!fresh||!['chief','dev'].includes(fresh.role))return false;const result=db.prepare("UPDATE users SET full_name=?,position=?,updated=? WHERE login=? AND (role='staff' OR (role='chief' AND ?='dev'))").run(d.name,d.position,Date.now(),d.target,fresh.role);if(result.changes)audit(u,d.target,'edit');clear();return !!result.changes;})();
-        await send(changed?'Профиль обновлён.':'Изменение недоступно.');return staffMenu();
+        const changed=db.transaction(()=>{const fresh=db.prepare('SELECT role FROM users WHERE id=? AND active=1').get(u.id);if(!fresh||!['chief','dev'].includes(fresh.role))return false;const result=db.prepare("UPDATE users SET full_name=?,position=?,login=?,updated=? WHERE login=? AND (role='staff' OR (role='chief' AND ?='dev'))").run(d.name,d.position,d.login,Date.now(),d.target,fresh.role);if(result.changes){audit(u,d.target,'edit');db.prepare('DELETE FROM sessions WHERE user_id=(SELECT id FROM users WHERE login=?)').run(d.login);}clear();return !!result.changes;})();
+        await send(changed?'Профиль обновлён. Сотруднику нужно войти с новым логином.':'Изменение недоступно или логин уже занят.');return staffMenu();
       }
       if(d.step===10){
         const selected=d.choices.find(x=>x.label===t);
