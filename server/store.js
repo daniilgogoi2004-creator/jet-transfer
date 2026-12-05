@@ -1,0 +1,117 @@
+'use strict';
+const Database = require('better-sqlite3');
+const crypto = require('node:crypto');
+const db = new Database(process.env.DB_PATH || '/var/lib/jet-transfer/data.db');
+db.pragma('journal_mode = WAL');
+db.pragma('foreign_keys = ON');
+db.exec(`
+CREATE TABLE IF NOT EXISTS docs(col TEXT,id TEXT,data TEXT,rev INTEGER NOT NULL,PRIMARY KEY(col,id));
+CREATE TABLE IF NOT EXISTS package_photos(id TEXT PRIMARY KEY, jpeg BLOB NOT NULL);
+CREATE INDEX IF NOT EXISTS changes ON docs(rev);
+CREATE TABLE IF NOT EXISTS meta_rev(id INTEGER PRIMARY KEY CHECK(id=1),rev INTEGER NOT NULL);
+INSERT OR IGNORE INTO meta_rev VALUES(1,0);
+CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,login TEXT UNIQUE NOT NULL,pass_hash TEXT NOT NULL,full_name TEXT NOT NULL,position TEXT NOT NULL,role TEXT CHECK(role IN ('chief','dev','staff')),active INTEGER DEFAULT 1,tg_chat_id TEXT UNIQUE,created INTEGER,updated INTEGER);
+CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY,user_id INTEGER REFERENCES users(id),created INTEGER,expires INTEGER);
+CREATE TABLE IF NOT EXISTS attempts(k TEXT,t INTEGER);
+CREATE INDEX IF NOT EXISTS failures ON attempts(k,t);
+CREATE TABLE IF NOT EXISTS links(code TEXT PRIMARY KEY,user_id INTEGER UNIQUE,expires INTEGER);
+CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY,created INTEGER,kind TEXT,text TEXT,kit_id TEXT,user_id_from INTEGER,recipient INTEGER,delivery TEXT,UNIQUE(kind,kit_id,recipient));
+CREATE TABLE IF NOT EXISTS notification_reads(user_id INTEGER,notification_id INTEGER,PRIMARY KEY(user_id,notification_id));
+`);
+const now = () => new Date().toISOString();
+const actor = ({login, full_name, position}) => ({login, full_name, position});
+function fail(status, message){throw Object.assign(new Error(message), {status});}
+const current = () => db.prepare('SELECT rev FROM meta_rev').pluck().get();
+const doc = (col,id) => db.prepare('SELECT data,rev FROM docs WHERE col=? AND id=?').get(col,id);
+const value = (col,id) => JSON.parse(doc(col,id)?.data || 'null');
+const norm = v => String(v || '').toUpperCase().replace(/[\s\-–—_./]/g,'');
+const round = v => Math.round(v*1000)/1000;
+function shortage(rows){
+  const stock = db.prepare("SELECT data FROM docs WHERE col='items' AND data IS NOT NULL").all().map(row=>JSON.parse(row.data));
+  const missing=[];
+  for(const row of rows){
+    let left=Number(row.n);
+    if(!(left>0)) fail(400,'Некорректное количество');
+    const pn=norm(row.pn);
+    for(const bag of stock){
+      const match=pn ? [bag.pn,bag.code,bag.ext].some(v=>norm(v)===pn) : String(bag.name||'').toLowerCase()===String(row.name||'').toLowerCase();
+      if(!match || !(bag.qty>0)) continue;
+      const take=Math.min(left,bag.qty);
+      bag.qty=round(bag.qty-take); left=round(left-take);
+      if(!left) break;
+    }
+    if(left) missing.push('• '+[row.pn,row.name].filter(Boolean).join(' ')+' — надо '+row.n+', '+(left===row.n?'нет на складе':'на складе '+round(row.n-left))+', докупить '+left+' '+(row.unit||'шт'));
+  }
+  return missing.length?'не хватает:\n'+missing.join('\n')+'\nВсё остальное ('+(rows.length-missing.length)+' позиций) есть на складе.':'всё есть на складе.';
+}
+function notify(kind,kit,user,message){
+  const add=db.prepare('INSERT OR IGNORE INTO notifications(created,kind,text,kit_id,user_id_from,recipient,delivery) VALUES(?,?,?,?,?,?,?)');
+  for(const dest of db.prepare("SELECT * FROM users WHERE active=1 AND role IN ('dev','chief')").all()){
+    add.run(Date.now(),kind,typeof message==='function'?message(dest):message,kit.id,user.id,dest.id,dest.tg_chat_id?'pending':null);
+  }
+}
+function save(col,id,data){
+  const rev=db.prepare('UPDATE meta_rev SET rev=rev+1 RETURNING rev').pluck().get();
+  db.prepare('INSERT OR REPLACE INTO docs VALUES(?,?,?,?)').run(col,id,data===null?null:JSON.stringify(data),rev);
+}
+const ranks=['new','assembling','in_work','returning','closed'];
+function writeKit(id,data,user,old,quiet=false){
+  if(!Array.isArray(data.lines)||!ranks.includes(data.status)) fail(400,'Некорректная заявка');
+  if(old && ranks.indexOf(data.status)<ranks.indexOf(old.status)) fail(409,'Статус заявки уже изменился');
+  const k={...data,id,name:String(data.name||'Без названия'),created_by:old?.created_by||actor(user),t_created:old?.t_created||now(),t_updated:now(),total:data.lines.length,done:data.lines.filter(l=>l.done).length,assembler:old?.assembler||null};
+  if(k.status==='assembling'&&!k.assembler) k.assembler=actor(user);
+  save('kits',id,k);
+  if(quiet) return;
+  if(!old) notify('new',k,user,'Новая заявка: '+k.name+' — '+user.full_name);
+  if(k.rows && !old?.rows){
+    const summary=shortage(k.rows);
+    notify('shortage',k,user,d=>d.full_name.trim().split(/\s/)[0]+', по заявке «'+k.name+'» (загрузил '+user.full_name+', '+user.position+') '+summary);
+  }
+  if(k.status===old?.status) return;
+  if(k.status==='assembling') notify('assembling',k,user,user.full_name+' ('+user.position+') начал сборку: '+k.name);
+  if(k.status==='in_work'){
+    const missing=k.lines.filter(l=>!l.done).map(l=>(l.pn||l.name||l.id)+' — '+l.n+' '+(l.unit||'шт'));
+    notify('in_work',k,user,'Набор собран и взят в работу: '+k.name+' — '+k.done+' позиций. '+(missing.length?'Не добрали, докупить: '+missing.join(', '):'Всё собрано.'));
+  }
+  if(k.status==='closed') notify('closed',k,user,'Набор закрыт: '+k.name+'. '+(k.summary||'Израсходовано: 0'));
+}
+const cols=new Set(['items','bins','log','kits','purchaseRules','meta']);
+function check({col,id}){
+  if(!cols.has(col)||typeof id!=='string'||!id||id.length>1000||id.includes('/')||id in Object.prototype) fail(400,'Некорректный адрес документа');
+}
+const transact=db.transaction(({reads=[],writes=[],adds=[],restore=false},user)=>{
+  if(![reads,writes,adds].every(Array.isArray)) fail(400,'Некорректная транзакция');
+  if(restore && (user.role==='staff'||current()!==0)) fail(403,'Восстановление доступно руководству только в пустой склад');
+  for(const r of reads){check(r);if((doc(r.col,r.id)?.rev||0)!==r.rev) fail(409,'Документ изменился');}
+  const ids=adds.map(()=>crypto.randomUUID());
+  for(const {col,id,data} of [...writes,...adds.map((a,i)=>({...a,id:ids[i]}))]){
+    check({col,id});
+    if(data!==null && (!data || typeof data!=='object'||Array.isArray(data))) fail(400,'Некорректный документ');
+    const old=value(col,id);
+    if(col==='kits' && data){writeKit(id,data,user,old,restore);continue;}
+    if(col==='log' && data){
+      data.by=old?.by||actor(user);data.t ||= now();
+      if(!old && !restore){
+        const kitId=data.kitId || (data.act==='return' && value('log',data.issueId)?.kit);
+        const kit=kitId && value('kits',kitId);
+        if(kit && data.act==='kit') writeKit(kitId,{...kit,status:'closed',summary:data.note},user,kit);
+        if(kit && data.act==='return' && kit.status==='in_work') writeKit(kitId,{...kit,status:'returning'},user,kit);
+      }
+    }
+    if(col==='items'){
+      if(!data) db.prepare('DELETE FROM package_photos WHERE id=?').run(id);
+      else if(old?.photoVersion) data.photoVersion=old.photoVersion;
+      else delete data.photoVersion;
+    }
+    save(col,id,data);
+  }
+  return {rev:current(),ids};
+});
+const setPhoto=db.transaction((id,jpeg,expected)=>{
+  const item=value('items',id);
+  if(!item) fail(404,'Пакет не найден');
+  if((item.photoVersion||0)!==expected) fail(409,'Фото уже изменилось. Открой карточку снова');
+  db.prepare('INSERT OR REPLACE INTO package_photos VALUES(?,?)').run(id,jpeg);
+  save('items',id,{...item,photoVersion:current()+1});
+});
+module.exports={db,current,transact,fail,actor,setPhoto};

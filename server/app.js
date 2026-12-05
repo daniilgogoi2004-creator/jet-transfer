@@ -1,0 +1,133 @@
+'use strict';
+const express=require('express');
+const bcrypt=require('bcrypt');
+const crypto=require('node:crypto');
+const path=require('node:path');
+const fs=require('node:fs');
+const {db,current,transact,fail,actor,setPhoto}=require('./store');
+const {startBot}=require('./telegram');
+const app=express(), root=path.resolve(__dirname,'..');
+const token=()=>crypto.randomBytes(32).toString('base64url');
+const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
+const cookie={httpOnly:true,secure:true,sameSite:'lax',path:'/'};
+const sessionAge=30*86400000;
+const fields='id,login,full_name,position,role,active';
+const roleOK=r=>['chief','dev','staff'].includes(r);
+const normalize=s=>String(s||'').trim().toLowerCase();
+function password(p){
+  if(typeof p!=='string'||p.length<8||Buffer.byteLength(p)>72) fail(400,'Пароль: минимум 8 символов, максимум 72 байта');
+  return bcrypt.hash(p,12);
+}
+app.disable('x-powered-by');
+app.set('trust proxy','loopback');
+app.use('/api',(req,res,next)=>{
+  res.set('Cache-Control','no-store');
+  if(req.method!=='GET' && (!req.is('application/json')||req.get('sec-fetch-site')==='cross-site')) return res.sendStatus(403);
+  next();
+},express.json({limit:'32mb'}));
+function session(req){
+  const raw=(req.headers.cookie||'').match(/(?:^|;\s*)jt=([\w-]+)/)?.[1];
+  return raw && db.prepare('SELECT u.* FROM users u JOIN sessions s ON u.id=s.user_id WHERE s.token_hash=? AND s.expires>? AND u.active=1').get(hash(raw),Date.now());
+}
+app.post('/api/login',async(req,res)=>{
+  const login=normalize(req.body.login), keys=['ip:'+req.ip,'login:'+login], t=Date.now();
+  db.prepare('DELETE FROM attempts WHERE t<=?').run(t-900000);
+  if(keys.some(k=>db.prepare('SELECT count(*) FROM attempts WHERE k=?').pluck().get(k)>=10)) fail(429,'Слишком много попыток. Попробуй через 15 минут');
+  const reserve=db.prepare('INSERT INTO attempts VALUES(?,?)');
+  const reservations=keys.map(k=>reserve.run(k,t).lastInsertRowid);
+  const u=db.prepare('SELECT * FROM users WHERE login=? AND active=1').get(login);
+  if(!u||typeof req.body.password!=='string'||!await bcrypt.compare(req.body.password,u.pass_hash)) fail(401,'Неверный логин или пароль');
+  if(!db.prepare('SELECT id FROM users WHERE id=? AND active=1 AND pass_hash=?').get(u.id,u.pass_hash)) fail(401,'Вход недоступен');
+  for(const id of reservations) db.prepare('DELETE FROM attempts WHERE rowid=? AND t=?').run(id,t);
+  const raw=token();
+  db.prepare('DELETE FROM sessions WHERE expires<?').run(t);
+  db.prepare('INSERT INTO sessions VALUES(?,?,?,?)').run(hash(raw),u.id,t,t+sessionAge);
+  res.cookie('jt',raw,{...cookie,maxAge:sessionAge}).json({ok:true});
+});
+app.use('/api',(req,res,next)=>{req.user=session(req);if(!req.user) return res.status(401).json({error:'Войди в профиль'});next();});
+app.get('/api/me',(req,res)=>res.json({...actor(req.user),role:req.user.role}));
+app.post('/api/logout',(req,res)=>{
+  db.prepare('DELETE FROM sessions WHERE token_hash=?').run(hash(req.headers.cookie.match(/(?:^|;\s*)jt=([\w-]+)/)[1]));
+  res.clearCookie('jt',cookie).json({ok:true});
+});
+const waiting=new Set();
+app.get('/api/packages/:id/photo',(req,res)=>{
+  const photo=db.prepare('SELECT jpeg FROM package_photos WHERE id=?').get(req.params.id);
+  if(!photo) fail(404,'Фото не найдено');
+  res.set('X-Content-Type-Options','nosniff').type('image/jpeg').send(photo.jpeg);
+});
+app.put('/api/packages/:id/photo',(req,res)=>{
+  const {image,expected}=req.body;
+  if(typeof image!=='string'||image.length>409600||!Number.isSafeInteger(expected)) fail(400,'Некорректное фото');
+  const jpeg=Buffer.from(image,'base64');
+  if(jpeg.length<4||jpeg.readUInt16BE(0)!==0xffd8||jpeg.readUInt16BE(jpeg.length-2)!==0xffd9) fail(400,'Нужен снимок JPEG');
+  setPhoto.immediate(req.params.id,jpeg,expected);
+  for(const send of waiting) send();
+  res.json({ok:true});
+});
+app.get('/api/sync',(req,res)=>{
+  const since=Number(req.query.since||0);
+  if(!Number.isSafeInteger(since)||since<0) fail(400,'Некорректная ревизия');
+  function send(){
+    waiting.delete(send);clearTimeout(timer);
+    if(!session(req)) return res.status(401).json({error:'Войди в профиль'});
+    const rev=current(), reset=since>rev;
+    const changes=db.prepare('SELECT * FROM docs WHERE rev>? ORDER BY rev').all(reset?0:since).map(r=>({...r,data:JSON.parse(r.data)}));
+    res.json({rev,changes,reset});
+  }
+  let timer;
+  if(since===0||since!==current()||req.query.wait==='0') return send();
+  waiting.add(send);timer=setTimeout(send,25000);
+  res.on('close',()=>{clearTimeout(timer);waiting.delete(send);});
+});
+app.post('/api/tx',(req,res)=>{
+  const result=transact.immediate(req.body,req.user);
+  for(const send of waiting) send();
+  res.json(result);
+});
+const admin=(req,res,next)=>req.user.role==='staff'?res.sendStatus(403):next();
+app.use('/api/users',admin);
+app.get('/api/users',(req,res)=>res.json(db.prepare('SELECT '+fields+' FROM users ORDER BY full_name').all()));
+app.post('/api/users',async(req,res)=>{
+  const {full_name,position,role}=req.body, login=normalize(req.body.login);
+  if(!login||!full_name?.trim()||typeof position!=='string'||!roleOK(role)) fail(400,'Проверь поля пользователя');
+  if(role==='dev'&&req.user.role!=='dev') fail(403,'Недостаточно прав');
+  const digest=await password(req.body.password);
+  if(session(req)?.role!==req.user.role) fail(403,'Права изменились');
+  db.prepare('INSERT INTO users(login,full_name,position,role,pass_hash,created,updated) VALUES(?,?,?,?,?,?,?)').run(login,full_name.trim(),position,role,digest,Date.now(),Date.now());
+  res.status(201).json({ok:true});
+});
+app.patch('/api/users/:id',async(req,res)=>{
+  const b=req.body,digest=b.password===undefined?null:await password(b.password);
+  const u=db.prepare('SELECT * FROM users WHERE id=?').get(req.params.id);
+  if(!u) fail(404,'Пользователь не найден');
+  if(session(req)?.role!==req.user.role || (req.user.role!=='dev'&&(u.role==='dev'||b.role==='dev'))) fail(403,'Недостаточно прав');
+  const role=b.role??u.role, active=b.active??u.active, name=b.full_name??u.full_name,pos=b.position??u.position;
+  if(!roleOK(role)||![0,1,true,false].includes(active)||typeof name!=='string'||!name.trim()||typeof pos!=='string') fail(400,'Проверь поля');
+  db.transaction(()=>{
+    db.prepare('UPDATE users SET role=?,active=?,full_name=?,position=?,pass_hash=?,updated=? WHERE id=?').run(role,+active,name,pos,digest||u.pass_hash,Date.now(),u.id);
+    if(digest||!active||role!==u.role) db.prepare('DELETE FROM sessions WHERE user_id=?').run(u.id);
+  })();
+  res.json({ok:true});
+});
+app.use('/api/notifications',admin);
+app.get('/api/notifications',(req,res)=>res.json(db.prepare('SELECT n.id,n.created,n.text,r.notification_id IS NOT NULL AS seen FROM notifications n LEFT JOIN notification_reads r ON n.id=r.notification_id AND r.user_id=n.recipient WHERE n.recipient=? ORDER BY n.id DESC').all(req.user.id)));
+app.post('/api/notifications/read',(req,res)=>{
+  db.prepare('INSERT OR IGNORE INTO notification_reads SELECT recipient,id FROM notifications WHERE recipient=? AND id<=?').run(req.user.id,Number(req.body.through)||0);
+  res.json({ok:true});
+});
+app.post('/api/telegram/link',(req,res)=>{
+  if(!process.env.BOT_NAME||!process.env.BOT_TOKEN) fail(503,'Telegram ещё не настроен');
+  const code=token();
+  db.prepare('INSERT OR REPLACE INTO links VALUES(?,?,?)').run(hash(code),req.user.id,Date.now()+600000);
+  res.json({url:'https://t.me/'+encodeURIComponent(process.env.BOT_NAME)+'?start='+code});
+});
+const html=fs.readFileSync(path.join(root,'index.html'),'utf8').replace('<head>','<head><meta name="jt-server" content="1">').replace('<body>','<body class="auth-only">');
+app.get('/favicon.ico',(req,res)=>res.status(204).end());
+app.get(['/','/index.html'],(req,res)=>res.type('html').send(html));
+for(const file of ['manifest.webmanifest','sw.js','icons/icon-180.png','icons/icon-192.png','icons/icon-512.png']) app.get('/'+file,(req,res)=>res.sendFile(path.join(root,file)));
+app.use((err,req,res,next)=>{
+  const status=err.code==='SQLITE_CONSTRAINT_UNIQUE'?409:err.status||500;
+  res.status(status).json({error:err.code==='SQLITE_CONSTRAINT_UNIQUE'?'Логин уже занят':status===500?'Ошибка сервера':err.message});
+});
+app.listen(Number(process.env.PORT||3000),'127.0.0.1',()=>startBot(db,hash));

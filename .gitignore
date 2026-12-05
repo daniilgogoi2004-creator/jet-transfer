@@ -4,3 +4,9 @@ Thumbs.db
 *.xls
 *.csv
 *backup*.json
+
+node_modules/
+*.db
+*.db-*
+*.sqlite*
+*.env
