@@ -15,6 +15,7 @@ async function startBot(db,hash){
   db.exec('CREATE TABLE IF NOT EXISTS bot_edits(user_id INTEGER PRIMARY KEY,data TEXT,expires INTEGER)');
   db.exec('CREATE TABLE IF NOT EXISTS bot_photos(user_id INTEGER PRIMARY KEY,item TEXT,version INTEGER,jpeg BLOB,expires INTEGER)');
   db.exec('CREATE TABLE IF NOT EXISTS staff_audit(id INTEGER PRIMARY KEY,created INTEGER,actor_id INTEGER,target_login TEXT,action TEXT)');
+  db.exec('CREATE TABLE IF NOT EXISTS staff_wizard(user_id INTEGER PRIMARY KEY,data TEXT,expires INTEGER)');
   const audit=(u,login,action)=>db.prepare('INSERT INTO staff_audit(created,actor_id,target_login,action) VALUES(?,?,?,?)').run(Date.now(),u.id,login,action);
   const norm=s=>String(s??'').toUpperCase().replace(/[\s\-–—_./]/g,'');
   const docs=col=>db.prepare('SELECT data FROM docs WHERE col=? AND data IS NOT NULL').all(col).map(r=>JSON.parse(r.data));
@@ -39,6 +40,49 @@ async function startBot(db,hash){
       return send('Фото для пакета '+id+'\n/confirmphoto — сохранить\n/cancelphoto — отменить');
     }
     const t=m.text.trim();
+    const manager=['chief','dev'].includes(u.role);
+    const staffMenu=()=>call('sendMessage',{chat_id:m.chat.id,text:'Управление сотрудниками',reply_markup:{keyboard:[['Добавить сотрудника','Список сотрудников'],['Отключить сотрудника','Восстановить сотрудника'],['Журнал сотрудников','Главное меню']],resize_keyboard:true}});
+    const wizard=db.prepare('SELECT data FROM staff_wizard WHERE user_id=? AND expires>?').get(u.id,Date.now());
+    const clear=()=>db.prepare('DELETE FROM staff_wizard WHERE user_id=?').run(u.id);
+    const put=d=>db.prepare('INSERT OR REPLACE INTO staff_wizard VALUES(?,?,?)').run(u.id,JSON.stringify(d),Date.now()+900000);
+    const ask=text=>call('sendMessage',{chat_id:m.chat.id,text,reply_markup:{keyboard:[['Отмена']],resize_keyboard:true}});
+    if(t==='Отмена'||t==='Главное меню'||t==='/cancel'){clear();return send('Главное меню');}
+    if(t==='Сотрудники'||t==='/view_staff'){clear();return manager?staffMenu():send('Недостаточно прав.');}
+    if(t==='Добавить сотрудника'){
+      if(!manager)return send('Недостаточно прав.');
+      put({step:0});return ask('Введите фамилию сотрудника.');
+    }
+    if(wizard){
+      if(!manager){clear();return send('Недостаточно прав.');}
+      const d=JSON.parse(wizard.data),fields=['surname','name','patronymic','position','login'];
+      if(d.step<5){
+        if(!t||t.length>120||t.startsWith('/'))return ask('Введите корректное значение или нажмите Отмена.');
+        if(d.step===4){
+          if(!/^[a-zA-Z0-9._-]{3,40}$/.test(t))return ask('Логин: 3–40 латинских букв, цифр, точек, дефисов или подчёркиваний.');
+          if(db.prepare('SELECT 1 FROM users WHERE login=?').get(t.toLowerCase()))return ask('Логин занят. Придумайте другой.');
+        }
+        d[fields[d.step]]=d.step===4?t.toLowerCase():t;d.step++;put(d);
+        if(d.step<5)return ask(['','Введите имя.','Введите отчество (или —).','Введите должность.','Придумайте логин.'][d.step]);
+        return call('sendMessage',{chat_id:m.chat.id,text:'Проверьте данные:\n'+[d.surname,d.name,d.patronymic].join(' ')+'\nДолжность: '+d.position+'\nЛогин: '+d.login+'\nРоль: сотрудник. Пароль устанавливается на сайте.',reply_markup:{keyboard:[['Подтвердить создание','Отмена']],resize_keyboard:true}});
+      }
+      if(d.step===5&&t==='Подтвердить создание'){
+        const digest=await require('bcrypt').hash(require('node:crypto').randomBytes(32).toString('base64url'),12);
+        try{
+          db.transaction(()=>{const fresh=db.prepare('SELECT role FROM users WHERE id=? AND active=1').get(u.id);if(!fresh||!['chief','dev'].includes(fresh.role))throw Error('denied');db.prepare("INSERT INTO users(login,full_name,position,role,pass_hash,created,updated) VALUES(?,?,?,'staff',?,?,?)").run(d.login,[d.surname,d.name,d.patronymic==='—'?'':d.patronymic].filter(Boolean).join(' '),d.position,digest,Date.now(),Date.now());audit(u,d.login,'create');clear();})();
+          await send('Сотрудник создан. Установите пароль через сайт.');return staffMenu();
+        }catch(e){return ask('Не удалось создать сотрудника. Нажмите Отмена и проверьте логин и права.');}
+      }
+      return ask('Подтвердите создание или нажмите Отмена.');
+    }
+    if(t==='Список сотрудников'){
+      if(!manager)return send('Недостаточно прав.');
+      return send(db.prepare('SELECT login,full_name,position,active FROM users ORDER BY full_name').all().map(x=>x.full_name+' — '+x.position+' · '+x.login+' · '+(x.active?'Активен':'Отключён')).join('\n')||'Нет сотрудников.');
+    }
+    if(['Отключить сотрудника','Восстановить сотрудника','Журнал сотрудников'].includes(t)){
+      if(!manager)return send('Недостаточно прав.');
+      return send(t==='Журнал сотрудников'?'Журнал: /staffaudit':(t==='Отключить сотрудника'?'Введите /disable логин':'Введите /enable логин'));
+    }
+
     const photoCmd=t.match(/^\/photo\s+(\S+)$/);
     if(photoCmd){
       const p=db.prepare('SELECT jpeg FROM package_photos WHERE id=?').get(photoCmd[1]);
