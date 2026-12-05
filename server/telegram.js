@@ -20,7 +20,7 @@ async function startBot(db,hash){
   const audit=(u,login,action)=>db.prepare('INSERT INTO staff_audit(created,actor_id,target_login,action) VALUES(?,?,?,?)').run(Date.now(),u.id,login,action);
   const norm=s=>String(s??'').toUpperCase().replace(/[\s\-–—_./]/g,'');
   const docs=col=>db.prepare('SELECT data FROM docs WHERE col=? AND data IS NOT NULL').all(col).map(r=>JSON.parse(r.data));
-  const location=x=>{const b=docs('bins').find(b=>b.key===x.loc||b.id===x.loc);return b?'Стеллаж '+b.rack+' · Полка '+b.shelf+' · '+(b.code||b.key):String(x.loc||'Не указано');};
+  const location=x=>{const b=docs('bins').find(b=>b.key===x.loc||b.id===x.loc||b.code===x.loc);return b?'Стеллаж '+b.rack+' · Полка '+b.shelf+' · '+(b.code||b.key):String(x.loc||'Не указано');};
   const menu=u=>({keyboard:[['Заявки','Поиск деталей'],['Профиль',...(u.role==='staff'?[]:['Сотрудники','Отчёт','Создать заявку'])]],resize_keyboard:true});
   async function reply(m){
     if(m?.chat?.type!=='private'||(!m.text&&!m.photo)) return;
@@ -65,8 +65,8 @@ async function startBot(db,hash){
         await send(d.rows.map(row=>{const hits=items.filter(x=>norm(x.pn)===norm(row.pn)&&Number(x.qty)>0);const qty=hits.reduce((s,x)=>s+Number(x.qty),0);return row.pn+' · надо '+row.qty+' · есть '+qty+'\n'+hits.map(x=>location(x)+' — '+x.qty+' '+(x.unit||'шт')).join('\n')+(qty<row.qty?'\nНе хватает '+(row.qty-qty):'');}).join('\n\n'));
         return ka('Проверка наличия завершена. Остатки не списаны.',['Продолжить','Отмена'].map(x=>[x]));
       }
-      if(d.step===2&&t==='Продолжить'){d.step=3;kp(d);return ka('Выберите общую заявку или введите логин исполнителя.',[['Общая заявка'],['Отмена']]);}
-      if(d.step===3){const target=t==='Общая заявка'?null:db.prepare('SELECT login FROM users WHERE login=? AND active=1').get(t)?.login;if(t!=='Общая заявка'&&!target)return ka('Логин не найден.');d.target=target;d.step=4;kp(d);return ka('Название: '+d.name+'\nПозиций: '+d.rows.length+'\nИсполнитель: '+(target||'Общая заявка')+'\nПодтвердите создание.',[['Создать','Отмена']]);}
+      if(d.step===2&&t==='Продолжить'){d.step=3;d.choices=db.prepare('SELECT login,full_name FROM users WHERE active=1 ORDER BY full_name').all().map(x=>({login:x.login,label:x.full_name+' ('+x.login+')'}));kp(d);return ka('Выберите исполнителя.',[['Общая заявка'],...d.choices.map(x=>[x.label]),['Отмена']]);}
+      if(d.step===3){const target=t==='Общая заявка'?null:db.prepare('SELECT login FROM users WHERE login=? AND active=1').get(d.choices?.find(x=>x.label===t)?.login||t)?.login;if(t!=='Общая заявка'&&!target)return ka('Логин не найден.');d.target=target;d.step=4;kp(d);return ka('Название: '+d.name+'\nПозиций: '+d.rows.length+'\nИсполнитель: '+(target||'Общая заявка')+'\nПодтвердите создание.',[['Создать','Отмена']]);}
       if(d.step===4&&t==='Создать'){
         try{
           const id=require('node:crypto').randomUUID();
@@ -91,6 +91,7 @@ async function startBot(db,hash){
     if(t==='Отмена'||t==='Главное меню'||t==='/cancel'){clear();return send('Главное меню');}
     if(t==='Сотрудники'||t==='/view_staff'){clear();return manager?staffMenu():send('Недостаточно прав.');}
     if(t==='Добавить сотрудника'){
+      kc();
       if(!manager)return send('Недостаточно прав.');
       put({step:0});return ask('Введите фамилию сотрудника.');
     }
