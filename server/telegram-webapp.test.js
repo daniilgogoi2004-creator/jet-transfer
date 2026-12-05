@@ -26,6 +26,10 @@ test('bot exposes the confirmed HTTPS warehouse URL as Mini App launch button',(
 test('bot configures a persistent Mini App menu button on startup',()=>{
  assert.match(telegram,/call\('setChatMenuButton',\{menu_button:\{type:'web_app',text:'Открыть склад'/);
 });
+test('private bot reply keyboard exposes only the Mini App launcher',()=>{
+ assert.match(telegram,/const menu=\(\)=>\(\{keyboard:\[\[\{text:'Открыть склад',web_app:/);
+ assert.doesNotMatch(telegram,/const menu=u=>\(\{keyboard:.*Заявки/);
+});
 test('group cards and lifecycle notifications link back to Jet Transfer',()=>{
  assert.match(telegram,/buttons\.push\(\[\{text:'Открыть Jet Transfer',url:process\.env\.WEBAPP_URL\|\|'https:\/\/212-193-50-33\.sslip\.io\/'\}\]\)/);
  assert.match(telegram,/text:title\+'\\n'\+kitText\(k\),reply_markup:\{inline_keyboard:/);
