@@ -12809,10 +12809,34 @@ function overview(){
     ${workRows(rows.slice(0,5))||'<p class="note">Активных заявок пока нет</p>'}</section>
     <details class="crm-mobile-links"><summary>Разделы CRM</summary><button class="btn" data-nav="tasks">Задачи</button><button class="btn" data-nav="aircraft">Воздушные суда</button>${manager()?button('Сотрудники','users'):''}</details>`+home();
 }
-function tasks(){
-  const rows=activeWork();
-  return back('Обзор','overview')+'<h1>Задачи по заявкам</h1>'+ (workRows(rows)||'<p class="empty">Открытых задач пока нет</p>');
+let staffTasks=[],staffAssignees=[],staffTaskError='',staffTaskLoading=false,staffTaskReady=false;
+async function loadStaffTasks(){
+  if(staffTaskLoading)return;
+  staffTaskLoading=true;staffTaskError='';
+  try{staffTasks=await api('tasks');if(manager())staffAssignees=await api('assignees');staffTaskReady=true}
+  catch(e){staffTaskError=e.message}
+  finally{staffTaskLoading=false;if(st.view==='tasks')render()}
 }
+function tasks(){
+  if(hosted&&!staffTaskReady&&!staffTaskLoading&&!staffTaskError)queueMicrotask(loadStaffTasks);
+  const labels={assigned:'Назначена',working:'В работе',review:'На проверке',done:'Выполнена'};
+  const btn=(t,s,label)=>'<button class="btn" data-task-id="'+esc(t.id)+'" data-task-status="'+s+'">'+label+'</button>';
+  const form=manager()&&hosted?'<form id="staff-task-form" class="crm-panel"><h2>Назначить задачу</h2><div class="field"><label>Сотрудник</label><select name="login" required><option value="">Выбрать</option>'+staffAssignees.map(u=>'<option value="'+esc(u.login)+'">'+esc(u.full_name)+'</option>').join('')+'</select></div><div class="field"><label>Поручение</label><textarea name="title" required maxlength="1000"></textarea></div><div class="field"><label>Борт (необязательно)</label><input name="board" maxlength="40"></div><div class="field"><label>Срок</label><input type="date" name="due"></div><button class="btn pri wide">Назначить</button></form>':'';
+  return back('Обзор','overview')+'<h1>Задачи сотрудников</h1>'+(!hosted?'<p class="note">Доступно после входа на сервере.</p>':'<button class="btn wide" data-task-refresh>Обновить</button>')+(staffTaskError?'<p class="note">'+esc(staffTaskError)+'</p>':'')+form+
+  staffTasks.map(t=>'<section class="crm-panel"><h2>'+esc(t.title)+'</h2><p class="note">'+esc(t.assignee_name)+' · '+esc(labels[t.status]||t.status)+(t.board?' · '+esc(t.board):'')+(t.due?' · до '+esc(t.due):'')+'</p><div class="row2">'+(t.assignee_login===account?.login&&t.status==='assigned'?btn(t,'working','Взять в работу'):'')+(t.assignee_login===account?.login&&t.status==='working'?btn(t,'review','На проверку'):'')+(manager()&&t.status==='review'?btn(t,'done','Принять')+btn(t,'working','На доработку'):'')+'</div></section>').join('')+(!staffTasks.length?'<p class="empty">Нет задач</p>':'')+'<h2>Складские заявки</h2>'+workRows(activeWork());
+}
+document.addEventListener('submit',async e=>{
+  if(e.target.id!=='staff-task-form')return;e.preventDefault();
+  const f=e.target,b=f.querySelector('button');b.disabled=true;
+  try{await api('tasks',Object.fromEntries(new FormData(f)));await loadStaffTasks();toast('Задача назначена')}
+  catch(err){toast(err.message)}finally{b.disabled=false}
+});
+document.addEventListener('click',async e=>{
+  if(e.target.closest('[data-task-refresh]'))return loadStaffTasks();
+  const b=e.target.closest('[data-task-status]');if(!b)return;b.disabled=true;
+  try{await api('tasks/'+encodeURIComponent(b.dataset.taskId)+'/status',{status:b.dataset.taskStatus});await loadStaffTasks()}
+  catch(err){toast(err.message)}finally{b.disabled=false}
+});
 function aircraft(){
   const byBoard=new Map();
   for(const row of activeWork()){
