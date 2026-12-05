@@ -297,16 +297,27 @@ async function startBot(db,hash){
       const offset=db.prepare('SELECT offset FROM bot_state').pluck().get();
       for(const u of await call('getUpdates',{offset,timeout:25,allowed_updates:['message','callback_query']})){
         const m=u.message, code=m?.text?.match(/^\/start ([\w-]+)$/)?.[1];
+        let linkConflict=false,linkedAccount=false;
         db.transaction(()=>{
           if(code && m.chat.type==='private'){
-            const link=db.prepare('DELETE FROM links WHERE code=? AND expires>? RETURNING user_id').get(hash(code),Date.now());
+            const link=db.prepare('SELECT user_id FROM links WHERE code=? AND expires>?').get(hash(code),Date.now());
             if(link){
-              db.prepare('UPDATE users SET tg_chat_id=NULL WHERE tg_chat_id=?').run(String(m.chat.id));
-              db.prepare('UPDATE users SET tg_chat_id=? WHERE id=? AND active=1').run(String(m.chat.id),link.user_id);
+              db.prepare('DELETE FROM links WHERE code=?').run(hash(code));
+              const existing=db.prepare('SELECT id FROM users WHERE tg_chat_id=?').get(String(m.chat.id));
+              if(existing&&existing.id!==link.user_id) linkConflict=true;
+              else linkedAccount=!!db.prepare('UPDATE users SET tg_chat_id=? WHERE id=? AND active=1').run(String(m.chat.id),link.user_id).changes;
             }
           }
           db.prepare('UPDATE bot_state SET offset=?').run(u.update_id+1);
         })();
+        if(linkConflict){
+          await call('sendMessage',{chat_id:m.chat.id,text:'Этот Telegram уже подключён к другому профилю Jet Transfer. Для безопасности он не был перенесён. Сначала отвяжи его в прежнем профиле.'});
+          continue;
+        }
+        if(linkedAccount){
+          await call('sendMessage',{chat_id:m.chat.id,text:'Telegram успешно подключён к профилю Jet Transfer.'});
+          continue;
+        }
         try{if(u.callback_query) await callback(u.callback_query); else await reply(m);}catch{ /* delivery failure must not replay linking */ }
       }
     }catch{await delay(4000);}
