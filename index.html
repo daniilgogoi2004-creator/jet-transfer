@@ -13493,6 +13493,15 @@ function backupExtra(){
   if(hosted)for(const [id,k] of Object.entries(serverKits||{}))reports[id]=k;
   return {kitDraft:kitDraft||null,kitReports:reports,need:j(NK),racks:rackMeta||{}}
 }
+function restoreExtraLocal(x){
+  if(!x||typeof x!=='object')return;
+  try{
+    for(const [id,v] of Object.entries(x.kitReports||{}))if(/^[A-Za-z0-9-]+$/.test(id)&&v)localStorage.setItem('jt-kit-rep-'+id,JSON.stringify(v));
+    if(x.kitDraft&&Array.isArray(x.kitDraft.lines)){kitDraft=x.kitDraft;localStorage.setItem(KD,JSON.stringify(kitDraft))}
+    if(x.need&&Array.isArray(x.need.rows)){need=x.need;localStorage.setItem(NK,JSON.stringify(need))}
+    if(x.racks&&typeof x.racks==='object'){rackMeta=x.racks;localStorage.setItem('jt-racks',JSON.stringify(rackMeta))}
+  }catch(e){}
+}
 function validateBackup(v){
   const plain=x=>x&&typeof x==='object'&&!Array.isArray(x);
   const key=x=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(x)&&!(x in Object.prototype);
@@ -13533,6 +13542,7 @@ async function restoreBackup(file){
     try{[data.stock,data.bins,data.queue,data.purchaseRules||{}].forEach((v,i)=>localStorage.setItem(keys[i],JSON.stringify(v)))}
     catch(e){previous.forEach((v,i)=>v===null?localStorage.removeItem(keys[i]):localStorage.setItem(keys[i],v));throw e}
   }));
+  restoreExtraLocal(data.extra);
   rules=data.purchaseRules||{};st.items=data.stock.items;st.log=data.stock.log;bins={...initialBins(),...data.bins};qbox=new Set(data.queue);go('home');toast('Склад восстановлен')
 }
 document.addEventListener('change',e=>{if(e.target.id==='restore-stock'&&e.target.files[0]){const file=e.target.files[0];e.target.value='';operation(()=>restoreBackup(file))}});
