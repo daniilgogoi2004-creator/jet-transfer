@@ -21,7 +21,7 @@ async function startBot(db,hash){
   const norm=s=>String(s??'').toUpperCase().replace(/[\s\-–—_./]/g,'');
   const docs=col=>db.prepare('SELECT data FROM docs WHERE col=? AND data IS NOT NULL').all(col).map(r=>JSON.parse(r.data));
   const location=x=>{const b=docs('bins').find(b=>b.key===x.loc||b.id===x.loc||b.code===x.loc);return b?'Стеллаж '+b.rack+' · Полка '+b.shelf+' · '+(b.code||b.key):String(x.loc||'Не указано');};
-  const menu=u=>({keyboard:[['Заявки','Поиск деталей'],['Профиль',...(u.role==='staff'?[]:['Сотрудники','Отчёт','Создать заявку'])]],resize_keyboard:true});
+  const menu=u=>({keyboard:[...(process.env.WEBAPP_URL?[ [{text:'Открыть склад',web_app:{url:process.env.WEBAPP_URL}}] ]:[]),['Заявки','Поиск деталей'],['Профиль',...(u.role==='staff'?[]:['Сотрудники','Отчёт','Создать заявку'])]],resize_keyboard:true});
   async function reply(m){
     if(m?.chat?.type!=='private'||(!m.text&&!m.photo)) return;
     const u=db.prepare('SELECT id,login,full_name,position,role FROM users WHERE tg_chat_id=? AND active=1').get(String(m.chat.id));
