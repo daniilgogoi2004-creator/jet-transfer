@@ -15,10 +15,14 @@ async function startBot(db,hash){
   db.exec('CREATE TABLE IF NOT EXISTS bot_edits(user_id INTEGER PRIMARY KEY,data TEXT,expires INTEGER)');
   db.exec('CREATE TABLE IF NOT EXISTS bot_photos(user_id INTEGER PRIMARY KEY,item TEXT,version INTEGER,jpeg BLOB,expires INTEGER)');
   db.exec('CREATE TABLE IF NOT EXISTS staff_audit(id INTEGER PRIMARY KEY,created INTEGER,actor_id INTEGER,target_login TEXT,action TEXT)');
+  db.exec('CREATE TABLE IF NOT EXISTS staff_wizard(user_id INTEGER PRIMARY KEY,data TEXT,expires INTEGER)');
+  db.exec('CREATE TABLE IF NOT EXISTS kit_wizard(user_id INTEGER PRIMARY KEY,data TEXT,expires INTEGER)');
   const audit=(u,login,action)=>db.prepare('INSERT INTO staff_audit(created,actor_id,target_login,action) VALUES(?,?,?,?)').run(Date.now(),u.id,login,action);
   const norm=s=>String(s??'').toUpperCase().replace(/[\s\-–—_./]/g,'');
   const docs=col=>db.prepare('SELECT data FROM docs WHERE col=? AND data IS NOT NULL').all(col).map(r=>JSON.parse(r.data));
-  const menu=u=>({keyboard:[['Заявки','Поиск деталей'],['Профиль',...(u.role==='staff'?[]:['Сотрудники','Отчёт'])]],resize_keyboard:true});
+  const location=x=>{const b=docs('bins').find(b=>b.key===x.loc||b.id===x.loc||b.code===x.loc);return b?'Стеллаж '+b.rack+' · Полка '+b.shelf+' · '+(b.code||b.key):String(x.loc||'Не указано');};
+  const menu=()=>({keyboard:[[{text:'Открыть склад',web_app:{url:process.env.WEBAPP_URL||'https://212-193-50-33.sslip.io/'}}]],resize_keyboard:true});
+  call('setChatMenuButton',{menu_button:{type:'web_app',text:'Открыть склад',web_app:{url:process.env.WEBAPP_URL||'https://212-193-50-33.sslip.io/'}}}).catch(e=>console.warn('Telegram Mini App menu button setup failed:',e.message));
   async function reply(m){
     if(m?.chat?.type!=='private'||(!m.text&&!m.photo)) return;
     const u=db.prepare('SELECT id,login,full_name,position,role FROM users WHERE tg_chat_id=? AND active=1').get(String(m.chat.id));
@@ -39,6 +43,127 @@ async function startBot(db,hash){
       return send('Фото для пакета '+id+'\n/confirmphoto — сохранить\n/cancelphoto — отменить');
     }
     const t=m.text.trim();
+    const manager=['chief','dev'].includes(u.role);
+    const kw=db.prepare('SELECT data FROM kit_wizard WHERE user_id=? AND expires>?').get(u.id,Date.now());
+    const kc=()=>db.prepare('DELETE FROM kit_wizard WHERE user_id=?').run(u.id);
+    const kp=d=>db.prepare('INSERT OR REPLACE INTO kit_wizard VALUES(?,?,?)').run(u.id,JSON.stringify(d),Date.now()+900000);
+    const ka=(text,buttons=[['Отмена']])=>call('sendMessage',{chat_id:m.chat.id,text,reply_markup:{keyboard:buttons,resize_keyboard:true}});
+    if(t==='Отмена'||t==='/cancel'||t==='Главное меню')kc();
+    else if(t==='Создать заявку'){
+      if(!manager)return send('Недостаточно прав.');
+      db.prepare('DELETE FROM staff_wizard WHERE user_id=?').run(u.id);
+      kp({step:0});return ka('Введите название заявки.');
+    }else if(kw){
+      if(!manager){kc();return send('Недостаточно прав.');}
+      const d=JSON.parse(kw.data);
+      if(d.step===0){if(!t||t.length>120)return ka('Название до 120 символов.');d.name=t;d.step=1;kp(d);return ka('Введите список: один P/N и количество на строку. Например MS28775-217 8');}
+      if(d.step===1){
+        const rows=t.split(/\n/).map(s=>s.trim()).filter(Boolean).map(s=>s.match(/^(\S+)\s+([1-9]\d{0,5})$/));
+        if(!rows.length||rows.length>100||rows.some(x=>!x))return ka('До 100 строк в формате P/N количество.');
+        const wanted=new Map();for(const x of rows){const key=norm(x[1]);const old=wanted.get(key);wanted.set(key,{pn:x[1],qty:Number(x[2])+(old?.qty||0)});}
+        d.rows=[...wanted.values()];d.step=2;kp(d);
+        const items=docs('items');
+        await send(d.rows.map(row=>{const hits=items.filter(x=>[x.pn,x.code,x.ext].some(v=>norm(v)===norm(row.pn))&&Number(x.qty)>0);const qty=hits.reduce((s,x)=>s+Number(x.qty),0);return row.pn+' · надо '+row.qty+' · есть '+qty+'\n'+hits.map(x=>location(x)+' — '+x.qty+' '+(x.unit||'шт')).join('\n')+(qty<row.qty?'\nНе хватает '+(row.qty-qty):'');}).join('\n\n'));
+        return ka('Проверка наличия завершена. Остатки не списаны.',['Продолжить','Отмена'].map(x=>[x]));
+      }
+      if(d.step===2&&t==='Продолжить'){d.step=3;d.choices=db.prepare('SELECT login,full_name FROM users WHERE active=1 ORDER BY full_name').all().map(x=>({login:x.login,label:x.full_name+' ('+x.login+')'}));kp(d);return ka('Выберите исполнителя.',[['Общая заявка'],...d.choices.map(x=>[x.label]),['Отмена']]);}
+      if(d.step===3){const target=t==='Общая заявка'?null:db.prepare('SELECT login FROM users WHERE login=? AND active=1').get(d.choices?.find(x=>x.label===t)?.login||t)?.login;if(t!=='Общая заявка'&&!target)return ka('Логин не найден.');d.target=target;d.step=4;kp(d);return ka('Название: '+d.name+'\nПозиций: '+d.rows.length+'\nИсполнитель: '+(target||'Общая заявка')+'\nПодтвердите создание.',[['Создать','Отмена']]);}
+      if(d.step===4&&t==='Создать'){
+        try{
+          const id=require('node:crypto').randomUUID();
+          db.transaction(()=>{
+            const fresh=db.prepare('SELECT * FROM users WHERE id=? AND active=1').get(u.id);
+            if(!fresh||!['chief','dev'].includes(fresh.role))throw Error('Недостаточно прав.');
+            const pending=db.prepare('SELECT data FROM kit_wizard WHERE user_id=? AND expires>?').get(u.id,Date.now());
+            if(!pending||pending.data!==kw.data)throw Error('Подтверждение уже обработано или устарело.');
+            transact({writes:[{col:'kits',id,data:{kit:id,name:d.name,who:fresh.full_name,status:'new',rows:d.rows.map(r=>({pn:r.pn,name:'',n:r.qty,unit:'шт'})),lines:[],version:0}}]},fresh);
+            if(d.target)assignKit(id,'assign',fresh,d.target);
+            kc();
+          }).immediate();
+          return send('Заявка создана: '+d.name);
+        }catch(e){return ka(e.status?e.message:'Не удалось сохранить заявку. Повторите или отмените.');}
+      }
+      return ka('Выберите предложенное действие.');
+    }
+
+    const staffMenu=()=>call('sendMessage',{chat_id:m.chat.id,text:'Управление сотрудниками',reply_markup:{keyboard:[['Добавить сотрудника','Список сотрудников'],['Отключить сотрудника','Восстановить сотрудника'],['Редактировать сотрудника','Журнал сотрудников'],['Главное меню']],resize_keyboard:true}});
+    const wizard=db.prepare('SELECT data FROM staff_wizard WHERE user_id=? AND expires>?').get(u.id,Date.now());
+    const clear=()=>db.prepare('DELETE FROM staff_wizard WHERE user_id=?').run(u.id);
+    const put=d=>db.prepare('INSERT OR REPLACE INTO staff_wizard VALUES(?,?,?)').run(u.id,JSON.stringify(d),Date.now()+900000);
+    const ask=text=>call('sendMessage',{chat_id:m.chat.id,text,reply_markup:{keyboard:[['Отмена']],resize_keyboard:true}});
+    if(t==='Отмена'||t==='Главное меню'||t==='/cancel'){clear();return send('Главное меню');}
+    if(t==='Сотрудники'||t==='/view_staff'){clear();return manager?staffMenu():send('Недостаточно прав.');}
+    if(t==='Добавить сотрудника'){
+      kc();
+      if(!manager)return send('Недостаточно прав.');
+      put({step:0});return ask('Введите фамилию сотрудника.');
+    }
+    if(wizard){
+      if(!manager){clear();return send('Недостаточно прав.');}
+      const d=JSON.parse(wizard.data),fields=['surname','name','patronymic','position','login'];
+      if(d.step===20){
+        const x=d.choices.find(x=>x.label===t);if(!x)return ask('Выберите сотрудника или отмените.');
+        d.target=x.login;d.step=21;put(d);return ask('Введите новое ФИО.');
+      }
+      if(d.step===21||d.step===22){
+        if(!t||t.length>120||t.startsWith('/'))return ask('Введите значение до 120 символов.');
+        if(d.step===21){d.name=t;d.step=22;put(d);return ask('Введите новую должность.');}
+        d.position=t;d.step=23;put(d);return call('sendMessage',{chat_id:m.chat.id,text:d.name+'\n'+d.position+'\nСохранить изменения?',reply_markup:{keyboard:[['Подтвердить','Отмена']],resize_keyboard:true}});
+      }
+      if(d.step===23){
+        if(t!=='Подтвердить')return ask('Подтвердите или отмените.');
+        const changed=db.transaction(()=>{const fresh=db.prepare('SELECT role FROM users WHERE id=? AND active=1').get(u.id);if(!fresh||!['chief','dev'].includes(fresh.role))return false;const result=db.prepare("UPDATE users SET full_name=?,position=?,updated=? WHERE login=? AND (role='staff' OR (role='chief' AND ?='dev'))").run(d.name,d.position,Date.now(),d.target,fresh.role);if(result.changes)audit(u,d.target,'edit');clear();return !!result.changes;})();
+        await send(changed?'Профиль обновлён.':'Изменение недоступно.');return staffMenu();
+      }
+      if(d.step===10){
+        const selected=d.choices.find(x=>x.label===t);
+        if(!selected)return ask('Выберите сотрудника из списка или отмените.');
+        d.target=selected.login;d.step=11;put(d);
+        return call('sendMessage',{chat_id:m.chat.id,text:(d.active?'Отключить ':'Восстановить ')+selected.label+'?',reply_markup:{keyboard:[['Подтвердить','Отмена']],resize_keyboard:true}});
+      }
+      if(d.step===11){
+        if(t!=='Подтвердить')return ask('Подтвердите действие или отмените.');
+        const changed=db.transaction(()=>{const fresh=db.prepare('SELECT role FROM users WHERE id=? AND active=1').get(u.id);if(!fresh||!['chief','dev'].includes(fresh.role))return false;const result=db.prepare("UPDATE users SET active=?,updated=? WHERE login=? AND role='staff' AND active=?").run(1-d.active,Date.now(),d.target,d.active);if(result.changes){audit(u,d.target,d.active?'disable':'enable');db.prepare('DELETE FROM sessions WHERE user_id=(SELECT id FROM users WHERE login=?)').run(d.target);}clear();return !!result.changes;})();
+        await send(changed?'Доступ обновлён.':'Состояние уже изменилось или доступ запрещён.');return staffMenu();
+      }
+      if(d.step<5){
+        if(!t||t.length>120||t.startsWith('/'))return ask('Введите корректное значение или нажмите Отмена.');
+        if(d.step===4){
+          if(!/^[a-zA-Z0-9._-]{3,40}$/.test(t))return ask('Логин: 3–40 латинских букв, цифр, точек, дефисов или подчёркиваний.');
+          if(db.prepare('SELECT 1 FROM users WHERE login=?').get(t.toLowerCase()))return ask('Логин занят. Придумайте другой.');
+        }
+        d[fields[d.step]]=d.step===4?t.toLowerCase():t;d.step++;put(d);
+        if(d.step<5)return ask(['','Введите имя.','Введите отчество (или —).','Введите должность.','Придумайте логин.'][d.step]);
+        return call('sendMessage',{chat_id:m.chat.id,text:'Проверьте данные:\n'+[d.surname,d.name,d.patronymic].join(' ')+'\nДолжность: '+d.position+'\nЛогин: '+d.login+'\nРоль: сотрудник. Пароль устанавливается на сайте.',reply_markup:{keyboard:[['Подтвердить создание','Отмена']],resize_keyboard:true}});
+      }
+      if(d.step===5&&t==='Подтвердить создание'){
+        const digest=await require('bcrypt').hash(require('node:crypto').randomBytes(32).toString('base64url'),12);
+        try{
+          db.transaction(()=>{const fresh=db.prepare('SELECT role FROM users WHERE id=? AND active=1').get(u.id);if(!fresh||!['chief','dev'].includes(fresh.role))throw Error('denied');const pending=db.prepare('SELECT data FROM staff_wizard WHERE user_id=? AND expires>?').get(u.id,Date.now());if(!pending||pending.data!==wizard.data)throw Error('stale confirmation');db.prepare("INSERT INTO users(login,full_name,position,role,pass_hash,created,updated) VALUES(?,?,?,'staff',?,?,?)").run(d.login,[d.surname,d.name,d.patronymic==='—'?'':d.patronymic].filter(Boolean).join(' '),d.position,digest,Date.now(),Date.now());audit(u,d.login,'create');clear();})();
+          await send('Сотрудник создан. Установите пароль через сайт.');return staffMenu();
+        }catch(e){return ask('Не удалось создать сотрудника. Нажмите Отмена и проверьте логин и права.');}
+      }
+      return ask('Подтвердите создание или нажмите Отмена.');
+    }
+    if(t==='Редактировать сотрудника'){
+      if(!manager)return send('Недостаточно прав.');
+      const choices=db.prepare("SELECT login,full_name FROM users WHERE role='staff' OR (role='chief' AND ?='dev') ORDER BY full_name").all(u.role).map(x=>({login:x.login,label:x.full_name+' ('+x.login+')'}));
+      if(!choices.length)return send('Нет доступных профилей.');
+      put({step:20,choices});return call('sendMessage',{chat_id:m.chat.id,text:'Выберите сотрудника.',reply_markup:{keyboard:[...choices.map(x=>[x.label]),['Отмена']],resize_keyboard:true}});
+    }
+    if(t==='Список сотрудников'){
+      if(!manager)return send('Недостаточно прав.');
+      return send(db.prepare('SELECT login,full_name,position,active FROM users ORDER BY full_name').all().map(x=>x.full_name+' — '+x.position+' · '+x.login+' · '+(x.active?'Активен':'Отключён')).join('\n')||'Нет сотрудников.');
+    }
+    if(t==='Отключить сотрудника'||t==='Восстановить сотрудника'){
+      if(!manager)return send('Недостаточно прав.');
+      const active=t==='Отключить сотрудника'?1:0;
+      const choices=db.prepare("SELECT login,full_name FROM users WHERE role='staff' AND active=? ORDER BY full_name").all(active);
+      if(!choices.length)return send('Нет подходящих сотрудников.');
+      put({step:10,active,choices:choices.map(x=>({login:x.login,label:x.full_name+' ('+x.login+')'}))});
+      return call('sendMessage',{chat_id:m.chat.id,text:'Выберите сотрудника.',reply_markup:{keyboard:[...choices.map(x=>[x.full_name+' ('+x.login+')']),['Отмена']],resize_keyboard:true}});
+    }
+
     const photoCmd=t.match(/^\/photo\s+(\S+)$/);
     if(photoCmd){
       const p=db.prepare('SELECT jpeg FROM package_photos WHERE id=?').get(photoCmd[1]);
@@ -76,7 +201,7 @@ async function startBot(db,hash){
         return send('Профиль '+login+' создан. Установите пароль сотруднику через защищённый интерфейс сайта.');
       }catch(e){return send(e.code==='SQLITE_CONSTRAINT_UNIQUE'?'Логин занят.':'Ошибка создания.');}
     }
-    if(t==='/staffaudit'){
+    if(t==='/staffaudit'||t==='Журнал сотрудников'){
       if(!['chief','dev'].includes(u.role)) return send('Недостаточно прав.');
       const rows=db.prepare('SELECT a.*,u.full_name FROM staff_audit a LEFT JOIN users u ON u.id=a.actor_id ORDER BY a.id DESC LIMIT 30').all();
       return send(rows.map(x=>new Date(x.created).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'})+' · '+(x.full_name||'—')+' · '+({create:'Создал',enable:'Восстановил доступ',disable:'Отключил доступ'}[x.action]||x.action)+' · '+x.target_login).join('\n')||'Журнал пуст.');
@@ -142,9 +267,9 @@ async function startBot(db,hash){
     if(t.startsWith('/')) return send('Неизвестная команда. Используйте меню.');
     const q=norm(t);if(q.length<2||t.length>150) return send('Введите минимум два символа.');
     const rows=docs('items').filter(x=>[x.pn,x.code,x.ext,x.name].some(v=>norm(v).includes(q))).slice(0,20);
-    return send(rows.map(x=>[x.pn,x.name,x.code].filter(Boolean).join(' · ')+'\nОстаток: '+(x.qty??0)+' '+(x.unit||'шт')).join('\n\n')||'Детали не найдены.');
+    return send(rows.map(x=>[x.pn,x.name,x.code].filter(Boolean).join(' · ')+'\nОстаток: '+(x.qty??0)+' '+(x.unit||'шт')+'\nРасположение: '+location(x)).join('\n\n')||'Детали не найдены.');
   }
-  const kitText=k=>String(k.name).slice(0,1000)+'\nСтатус: '+({new:'Новая',assembling:'Сборка',in_work:'В работе',returning:'Возврат'}[k.status]||k.status)+'\nПрогресс: '+(k.done??0)+'/'+(k.total??k.lines?.length??0)+'\nОтветственный: '+(k.assembler?.full_name||'Не назначен')+(k.assignment_history?.length?'\nПоследнее назначение: '+(k.assignment_history.at(-1).by?.full_name||'—'):'');
+  const kitText=k=>String(k.name).slice(0,1000)+'\nСтатус: '+({new:'Новая',assembling:'Сборка',in_work:'В работе',returning:'Возврат',closed:'Закрыта'}[k.status]||k.status)+'\nПрогресс: '+(k.done??0)+'/'+(k.total??k.lines?.length??0)+'\nОтветственный: '+(k.assembler?.full_name||'Не назначен')+(k.assignment_history?.length?'\nПоследнее назначение: '+(k.assignment_history.at(-1).by?.full_name||'—'):'');
   async function callback(q){
     const u=db.prepare('SELECT * FROM users WHERE tg_chat_id=? AND active=1').get(String(q.from.id));
     const answer=text=>call('answerCallbackQuery',{callback_query_id:q.id,text,show_alert:true});
@@ -196,8 +321,8 @@ async function startBot(db,hash){
       if(db.prepare('SELECT 1 FROM bot_group_events WHERE chat=? AND kind=? AND kit=?').get(group,n.kind,n.kit_id)) continue;
       const k=docs('kits').find(x=>x.id===n.kit_id);
       if(!k|| (k.status==='closed'&&n.kind!=='closed')) continue;
-      const title={shortage:'Требуется закупка / проверка наличия',in_work:'Сборка завершена',closed:'Заявка закрыта'}[n.kind];
-      await call('sendMessage',{chat_id:group,text:title+'\n'+kitText(k)});
+      const title={shortage:'Требуется закупка / проверка наличия',in_work:'Заявка взята в работу',closed:'Заявка закрыта'}[n.kind];
+      await call('sendMessage',{chat_id:group,text:title+'\n'+kitText(k),reply_markup:{inline_keyboard:[[{text:'Открыть Jet Transfer',url:process.env.WEBAPP_URL||'https://212-193-50-33.sslip.io/'}]]}});
       db.prepare('INSERT OR IGNORE INTO bot_group_events VALUES(?,?,?)').run(group,n.kind,n.kit_id);
     }
   }
@@ -209,6 +334,7 @@ async function startBot(db,hash){
       const body=kitText(k)+(k.participants?.length?'\nУчастники: '+k.participants.map(p=>p.full_name).join(', '):'');
       if(old?.body===body) continue;
       const buttons=!k.assembler&&['new','assembling'].includes(k.status)&&Buffer.byteLength('take:'+k.id)<=64?[[{text:'Взять в работу',callback_data:'take:'+k.id}]]:k.assembler&&['new','assembling'].includes(k.status)&&Buffer.byteLength('join:'+k.id)<=64?[[{text:'Присоединиться',callback_data:'join:'+k.id},{text:'Выйти',callback_data:'leave:'+k.id}]]:[];
+      buttons.push([{text:'Открыть Jet Transfer',url:process.env.WEBAPP_URL||'https://212-193-50-33.sslip.io/'}]);
       const payload={chat_id:group,text:body,reply_markup:{inline_keyboard:buttons}};
       if(old){
         try{await call('editMessageText',{...payload,message_id:old.message});}catch(e){if(!/message is not modified/i.test(e.message)) throw e;}

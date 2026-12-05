@@ -44,6 +44,16 @@ app.post('/api/login',async(req,res)=>{
   db.prepare('INSERT INTO sessions VALUES(?,?,?,?)').run(hash(raw),u.id,t,t+sessionAge);
   res.cookie('jt',raw,{...cookie,maxAge:sessionAge}).json({ok:true});
 });
+app.post('/api/telegram/login',(req,res)=>{
+  const id=require('./telegram-auth').verifyInitData(req.body?.initData,process.env.BOT_TOKEN);
+  if(!id) fail(401,'Недействительная авторизация Telegram');
+  const u=db.prepare('SELECT id FROM users WHERE tg_chat_id=? AND active=1').get(id);
+  if(!u) fail(403,'Сначала привяжи Telegram в профиле склада');
+  const t=Date.now(), raw=token();
+  db.prepare('DELETE FROM sessions WHERE expires<?').run(t);
+  db.prepare('INSERT INTO sessions VALUES(?,?,?,?)').run(hash(raw),u.id,t,t+sessionAge);
+  res.cookie('jt',raw,{...cookie,maxAge:sessionAge}).json({ok:true});
+});
 app.use('/api',(req,res,next)=>{req.user=session(req);if(!req.user) return res.status(401).json({error:'Войди в профиль'});next();});
 app.get('/api/me',(req,res)=>res.json({...actor(req.user),role:req.user.role}));
 app.post('/api/logout',(req,res)=>{
