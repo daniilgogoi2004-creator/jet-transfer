@@ -11,7 +11,14 @@ const token=()=>crypto.randomBytes(32).toString('base64url');
 const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
 const cookie={httpOnly:true,secure:true,sameSite:'lax',path:'/'};
 const sessionAge=30*86400000;
-const fields='id,login,full_name,position,role,active';
+const profileColumns=['experience','department','responsibilities'];
+for(const col of profileColumns){
+  if(!db.prepare('PRAGMA table_info(users)').all().some(c=>c.name===col)) db.exec("ALTER TABLE users ADD COLUMN "+col+" TEXT NOT NULL DEFAULT ''");
+}
+function profileValues(b,u={}){
+  return profileColumns.map(col=>{const val=b[col]??u[col]??'';if(typeof val!=='string'||val.length>2000)fail(400,'Проверь данные профиля');return val.trim()});
+}
+const fields='id,login,full_name,position,role,active,experience,department,responsibilities,(tg_chat_id IS NOT NULL) AS telegram_linked';
 const roleOK=r=>['chief','dev','staff'].includes(r);
 const normalize=s=>String(s||'').trim().toLowerCase();
 function password(p){
@@ -148,7 +155,7 @@ app.post('/api/users',async(req,res)=>{
   if(role!=='staff'&&req.user.role!=='dev') fail(403,'Недостаточно прав');
   const digest=await password(req.body.password);
   if(session(req)?.role!==req.user.role) fail(403,'Права изменились');
-  db.prepare('INSERT INTO users(login,full_name,position,role,pass_hash,created,updated) VALUES(?,?,?,?,?,?,?)').run(login,full_name.trim(),position,role,digest,Date.now(),Date.now());
+  db.prepare('INSERT INTO users(login,full_name,position,role,pass_hash,created,updated,experience,department,responsibilities) VALUES(?,?,?,?,?,?,?,?,?,?)').run(login,full_name.trim(),position,role,digest,Date.now(),Date.now(),...profileValues(req.body));
   res.status(201).json({ok:true});
 });
 app.patch('/api/users/:id',async(req,res)=>{
@@ -161,7 +168,7 @@ app.patch('/api/users/:id',async(req,res)=>{
   if(!roleOK(role)||![0,1,true,false].includes(active)||typeof name!=='string'||!name.trim()||typeof pos!=='string') fail(400,'Проверь поля');
   if(nextLogin!==u.login&&db.prepare('SELECT 1 FROM users WHERE login=? AND id<>?').get(nextLogin,u.id)) fail(409,'Логин уже занят');
   db.transaction(()=>{
-    db.prepare('UPDATE users SET login=?,role=?,active=?,full_name=?,position=?,pass_hash=?,updated=? WHERE id=?').run(nextLogin,role,+active,name,pos,digest||u.pass_hash,Date.now(),u.id);
+    db.prepare('UPDATE users SET login=?,role=?,active=?,full_name=?,position=?,pass_hash=?,updated=?,experience=?,department=?,responsibilities=? WHERE id=?').run(nextLogin,role,+active,name,pos,digest||u.pass_hash,Date.now(),...profileValues(b,u),u.id);
     if(digest||!active||role!==u.role||nextLogin!==u.login) db.prepare('DELETE FROM sessions WHERE user_id=?').run(u.id);
   })();
   res.json({ok:true});
