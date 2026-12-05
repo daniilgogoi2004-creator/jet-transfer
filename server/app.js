@@ -110,7 +110,7 @@ function taskNotice(task,user,recipient,kind,message){
   db.prepare("INSERT OR IGNORE INTO notifications(created,kind,text,kit_id,user_id_from,recipient,delivery) VALUES(?,?,?,?,?,?,?)").run(Date.now(),'assignment:task:'+kind,message,'task:'+task.id,user.id,recipient,'pending');
 }
 app.get('/api/tasks',(req,res)=>{
-  const sql='SELECT t.*,u.full_name AS assignee_name,c.full_name AS creator_name FROM staff_tasks t JOIN users u ON u.id=t.assignee JOIN users c ON c.id=t.creator';
+  const sql='SELECT t.*,u.full_name AS assignee_name,u.login AS assignee_login,c.full_name AS creator_name FROM staff_tasks t JOIN users u ON u.id=t.assignee JOIN users c ON c.id=t.creator';
   res.json(taskManager(req.user)?db.prepare(sql+' ORDER BY t.created DESC').all():db.prepare(sql+' WHERE t.assignee=? ORDER BY t.created DESC').all(req.user.id));
 });
 app.post('/api/tasks',(req,res)=>{
