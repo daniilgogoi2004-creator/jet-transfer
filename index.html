@@ -433,7 +433,7 @@ body{padding-bottom:calc(88px + env(safe-area-inset-bottom))!important}
 .jt-stock-rack-mark{width:clamp(104px,30vw,148px);height:auto;max-height:106px;flex:none;color:#aeb8c1;opacity:.76;margin-right:2px}
 .jt-stock-search{margin:4px 0 16px}
 .jt-stock-primary{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 22px}
-.jt-stock-primary button{display:flex;align-items:center;justify-content:center;gap:10px;min-width:0;min-height:58px;padding:10px 8px;border:1px solid var(--line);border-radius:12px;background:transparent;color:var(--ink);font:600 15px/1.2 inherit;font-family:inherit}
+.jt-stock-primary button{display:flex;align-items:center;justify-content:center;gap:10px;min-width:0;min-height:58px;padding:10px 8px;border:1px solid var(--line);border-radius:12px;background:transparent;color:var(--ink);font-size:15px;font-weight:600;line-height:1.2;font-family:inherit}
 .jt-stock-primary svg{width:23px;height:23px;flex:none}
 .jt-stock-links{display:grid;border-top:1px solid var(--line2);border-bottom:1px solid var(--line2)}
 .jt-stock-links .jt-stock-row{min-height:78px;padding:13px 4px;display:grid;grid-template-columns:34px minmax(0,1fr) 18px;gap:15px}
@@ -442,7 +442,7 @@ body{padding-bottom:calc(88px + env(safe-area-inset-bottom))!important}
 .jt-stock-links .jt-stock-row b{font-size:16px;line-height:1.25}
 .jt-stock-links .jt-stock-row small{font-size:12px;line-height:1.35}
 .jt-stock-links .jt-stock-row>svg:last-child{width:18px;height:18px;color:var(--mute)}
-.jt-stock-settings{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:54px;margin-top:20px;padding:10px 14px;border:1px solid var(--line);border-radius:11px;background:transparent;color:var(--mute);font:500 13px/1.2 inherit;font-family:inherit}
+.jt-stock-settings{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:54px;margin-top:20px;padding:10px 14px;border:1px solid var(--line);border-radius:11px;background:transparent;color:var(--mute);font-size:13px;font-weight:500;line-height:1.2;font-family:inherit}
 .jt-stock-settings svg{width:18px;height:18px;flex:none}
 @media(min-width:700px){.jt-stock-head{min-height:126px}.jt-stock-rack-mark{width:150px}.jt-stock-primary{max-width:540px}.jt-stock-links{max-width:760px}.jt-stock-settings{max-width:760px}}
 @media(max-width:380px){.jt-stock-primary button{font-size:14px;gap:7px}.jt-stock-rack-mark{width:100px}}
@@ -13069,7 +13069,7 @@ function home(){
     <span>Управление складом</span>
     ${ARR}
   </button>
-</section>><section class="home-racks" ${stockPage==='main'?'hidden':''}><button class="btn" data-stock-page="main">← Склад</button>
+</section><section class="home-racks" ${stockPage==='main'?'hidden':''}><button class="btn" data-stock-page="main">← Склад</button>
   ${stockPage==='racks'?'<h1>Места хранения</h1>'+[...racks.keys()].sort((a,b)=>a-b).map(r=>'<button class="jt-open-shelf" data-stock-page="rack" data-stock-rack="'+r+'"><span><b>Стеллаж '+r+'</b><small> · '+rackDims(r).p+' полок</small></span>'+ARR+'</button>').join(''):''}
   ${stockPage==='rack'&&racks.has(stockRack)?'<button class="btn" data-stock-page="racks">← Стеллажи</button><h1>Стеллаж '+stockRack+'</h1>'+rack(stockRack,racks.get(stockRack),counts):''}
   ${stockPage==='manage'&&rackEdit&&!rackEdit.isNew?rackForm(rackEdit.r,false):''}
