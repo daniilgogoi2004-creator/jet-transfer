@@ -127,6 +127,17 @@ const cols=new Set(['items','bins','log','kits','purchaseRules','meta']);
 function check({col,id}){
   if(!cols.has(col)||typeof id!=='string'||!id||id.length>1000||id.includes('/')||id in Object.prototype) fail(400,'Некорректный адрес документа');
 }
+function reserveInfo(e){
+  const legacy=/^(?:Взял|Списано)\s+(\d+(?:[.,]\d+)?)\s+(шт|уп|м|кг|л), осталось/.exec(e.note||'');
+  const unit=e.unit||legacy?.[2],issued=e.issued??(legacy?Number(legacy[1].replace(',','.')):0),returned=e.returned??0,consumed=e.consumed??0;
+  const valid=n=>Number.isFinite(n)&&n>=0&&Number.isSafeInteger(Math.round(n*1000))&&(['м','кг','л'].includes(unit)?Number(n.toFixed(3))===n:Number.isInteger(n));
+  if(!unit||!issued||![issued,returned,consumed].every(valid)||Math.round(returned*1000)+Math.round(consumed*1000)>Math.round(issued*1000))fail(409,'Некорректный баланс резерва');
+  return {issued,returned,consumed,remaining:round(issued-returned-consumed)};
+}
+function assertKitAllocated(id){
+  const rows=db.prepare("SELECT data FROM docs WHERE col='log' AND data IS NOT NULL").all();
+  for(const row of rows){const e=JSON.parse(row.data);if(e.act==='out'&&e.kit===id&&reserveInfo(e).remaining!==0)fail(409,'В заявке остался резерв');}
+}
 const transact=db.transaction(({reads=[],writes=[],adds=[],restore=false},user)=>{
   if(![reads,writes,adds].every(Array.isArray)) fail(400,'Некорректная транзакция');
   if(restore && (user.role==='staff'||current()!==0)) fail(403,'Восстановление доступно руководству только в пустой склад');
@@ -136,8 +147,15 @@ const transact=db.transaction(({reads=[],writes=[],adds=[],restore=false},user)=
     check({col,id});
     if(data!==null && (!data || typeof data!=='object'||Array.isArray(data))) fail(400,'Некорректный документ');
     const old=value(col,id);
-    if(col==='kits' && data){writeKit(id,data,user,old,restore);continue;}
+    if(col==='kits' && data){if(!restore&&data.status==='closed'&&old?.status!=='closed')assertKitAllocated(id);writeKit(id,data,user,old,restore);continue;}
+    if(!restore&&col==='log'&&old?.act==='out'&&old.kit&&(!data||data.act!=='out'||data.kit!==old.kit))fail(409,'Нельзя удалить или переназначить выдачу по заявке');
     if(col==='log' && data){
+      if(!restore&&data.act==='out'&&data.kit){
+        const next=reserveInfo(data);
+        if(value('kits',data.kit)?.status==='closed'||value('log','kit-close-'+data.kit))fail(409,'Заявка закрыта');
+        if(old){const prev=reserveInfo(old);if(next.issued!==prev.issued||next.returned<prev.returned||next.consumed<prev.consumed||data.kit!==old.kit)fail(409,'Нельзя изменить подтверждённую выдачу');}
+      }
+      if(!restore&&!old&&data.act==='kit'&&data.kitId)assertKitAllocated(data.kitId);
       data.by=old?.by||actor(user);data.t ||= now();
       if(!old && !restore){
         const kitId=data.kitId || (data.act==='return' && value('log',data.issueId)?.kit);
