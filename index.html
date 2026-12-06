@@ -12471,7 +12471,7 @@ function makeReturn(issue,target,op){
   const qty=(Math.round(target.qty*1000)+Math.round(op.n*1000))/1000;
   if(!validAmount(qty,info.unit))throw Error('Некорректный остаток');
   const t=now(),returned=(Math.round(info.returned*1000)+Math.round(op.n*1000))/1000;
-  return {item:{...target,qty,updated:t},issue:{...issue,returned},log:{id:op.ref,act:'return',issueId:op.issueId,t,name:target.name,code:target.code,loc:target.loc,place:locName(target.loc),recipient:issue.recipient||'',purpose:issue.purpose||'',amount:op.n,unit:info.unit,note:'Возврат '+op.n+' '+info.unit+' по выдаче '+fmtT(issue.t)+' из '+issue.code+'. Осталось вернуть: '+((Math.round(info.issued*1000)-Math.round(returned*1000))/1000)+' '+info.unit}};
+  return {item:{...target,qty,updated:t},issue:{...issue,returned},log:{id:op.ref,act:'return',issueId:op.issueId,t,name:target.name,code:target.code,loc:target.loc,place:locName(target.loc),recipient:issue.recipient||'',purpose:issue.purpose||'',amount:op.n,unit:info.unit,note:'Возврат '+op.n+' '+info.unit+' по выдаче '+fmtT(issue.t)+' из '+issue.code+'. Осталось вернуть: '+((Math.round(info.issued*1000)-Math.round(returned*1000)-Math.round(info.consumed*1000))/1000)+' '+info.unit}};
 }
 async function saveConsumption(op){
   writable();
@@ -12736,7 +12736,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-kit-new],[
   if(d.kitAdd){const d2=kitDraft;if(d2?.lines.some(l=>l.id===d.kitAdd&&!l.done))d2.lines=d2.lines.filter(l=>!(l.id===d.kitAdd&&!l.done));else{const m=kitAdd(d.kitAdd);if(!m.startsWith('✓'))toast(m)}kitSave();return render()}
   if(d.kitDel!==undefined){kitDraft.lines.splice(Number(d.kitDel),1);kitSave();return render()}
   if(d.kitClear!==undefined){if(hosted&&kitDraft?.kit){const id=kitDraft.kit;return operation(async()=>{await draftQueue;if(serverKits[id]?.status!=='new')throw Error('Сборка уже началась');await st.db.runTransaction(async tx=>{const r=st.db.collection('kits').doc(id);if((await tx.get(r)).data()?.version!==draftVersions.get(id))throw Error('Заявка изменилась');tx.delete(r)});kitDraft=null;go('kits')})}kitDraft=null;kitSave();return render()}
-  if(d.kitConsume){const issue=st.log.find(x=>x.id===d.kitConsume),ii=issueInfo(issue);if(!ii?.remaining)return;const field=e.target.closest('[data-kit-row]')?.querySelector('.kit-consume-n');const n=Number(field?.value);if(!n||!validAmount(n,ii.unit)||n>ii.remaining)return toast('Проверь количество расхода');return operation(async()=>{await saveConsumption({issueId:issue.id,n,ref:crypto.randomUUID()});st.arg2={};render();toast('Расход подтверждён')})}
+  if(d.kitConsume){const issue=st.log.find(x=>x.id===d.kitConsume),ii=issueInfo(issue);if(!ii?.remaining)return;const field=e.target.closest('[data-kit-row]')?.querySelector('.kit-consume-n');const n=Number(field?.value);if(!n||!validAmount(n,ii.unit)||n>ii.remaining)return toast('Проверь количество расхода');const ref=crypto.randomUUID();return operation(async()=>{await saveConsumption({issueId:issue.id,n,ref});st.arg2={};render();toast('Расход подтверждён')})}
   if(d.kitAll){const ii=issueInfo(st.log.find(x=>x.id===d.kitAll));const inp=document.querySelector('.kit-r[data-id="'+d.kitAll+'"]');if(ii&&inp){inp.value=ii.remaining;(st.arg2||(st.arg2={}))[d.kitAll]=ii.remaining;kitUsed()}return}
   if(d.close!==undefined)$('#kit-ret').dataset.close=d.close});
 document.addEventListener('submit',e=>{if(e.target.id!=='kit-form')return;e.preventDefault()});
