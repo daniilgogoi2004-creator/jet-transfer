@@ -148,6 +148,7 @@ const transact=db.transaction(({reads=[],writes=[],adds=[],restore=false},user)=
     if(data!==null && (!data || typeof data!=='object'||Array.isArray(data))) fail(400,'Некорректный документ');
     const old=value(col,id);
     if(col==='kits' && data){if(!restore&&data.status==='closed'&&old?.status!=='closed')assertKitAllocated(id);writeKit(id,data,user,old,restore);continue;}
+    if(!restore&&col==='log'&&old?.act==='out'&&old.kit&&(!data||data.act!=='out'||data.kit!==old.kit))fail(409,'Нельзя удалить или переназначить выдачу по заявке');
     if(col==='log' && data){
       if(!restore&&data.act==='out'&&data.kit){
         const next=reserveInfo(data);
