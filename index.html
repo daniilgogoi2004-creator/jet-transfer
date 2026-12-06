@@ -12602,7 +12602,7 @@ function openKits(){const closed=new Set(st.log.filter(e=>e.act==='kit').map(e=>
 async function addLog(entry){writable();
   if(st.db){await st.db.collection('log').doc(entry.id).set(entry);st.log=[entry,...st.log.filter(e=>e.id!==entry.id)];return}
   return navigator.locks.request(LS,()=>{const d=readStock();if(d.log.some(e=>e.id===entry.id))return;d.log.unshift(entry);localStorage.setItem(LS,JSON.stringify(d));st.items=d.items;st.log=d.log})}
-const kitIcon='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M4 8h16v12H4z M9 8V5h6v3 M4 13h16 M11 13v2h2v-2"/></svg>';
+const kitIcon='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M8 3h8l4 4v14H4V3h4 M15 3v5h5 M8 12h8 M8 16h8"/></svg>';
 let jtKitTab='active';
 function kits(){const list=openKits(),d=kitDraft,dl=d?.lines?.length||0,dd=d?.lines?.filter(l=>l.done).length||0;
   const up='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4 M7.5 8.5 12 4l4.5 4.5 M4 15v5h16v-5"/></svg>';
