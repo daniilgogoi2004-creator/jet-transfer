@@ -12554,7 +12554,7 @@ const tabOf=v=>({overview:'overview',tasks:'tasks',aircraft:'aircraft',kitReport
 function render(){
   if(hosted&&!account)return;
   document.body.dataset.workspace=st.view;
-  document.body.classList.toggle('jt-warehouse-context',['home','box','item','form','list','log','labels','excelTools','matches','countView','placement','stockForm','returnView','seqIssue'].includes(st.view));
+  document.body.classList.toggle('jt-warehouse-context',['home','openShelfView','box','item','form','list','log','labels','excelTools','matches','countView','placement','stockForm','returnView','seqIssue'].includes(st.view));
   tileObserver?.disconnect();
   $('#write-error').hidden=true;
   document.querySelectorAll('.bnav [data-nav]').forEach(b=>b.classList.toggle('on',b.dataset.nav===tabOf(st.view)));
@@ -12890,9 +12890,10 @@ document.addEventListener('submit',e=>{const f=e.target;if(!f.matches('.rack-for
   operation(async()=>{const x=await applyRack(r,P,Ns,f.elements.place.value);const N=new Set(Ns).size===1?Ns[0]:'разное';rackEdit=null;render();
     toast('Стеллаж '+r+' сохранён'+(x.added?' · добавлено лотков: '+x.added:'')+(x.removed?' · снято: '+x.removed:'')+(x.kept?' · не сняты (не пустые): '+x.kept:''))})});
 function openShelfView(key){
-  const [r,p]=String(key).split(':').map(Number);
-  const locations=everyBin().filter(b=>b.rack===r&&b.shelf===p);
-  return back('Склад','home')+'<h1>Полка '+p+'</h1><p class="sub">Стеллаж '+r+' · QR C'+r+'-P'+p+'</p>'+ (locations.length?locations.map(b=>'<button class="btn wide jt-shelf-location" data-box="'+esc(b.key)+'">Место '+esc(slotOf(b))+' · '+all().filter(i=>i.loc===b.key).length+' поз.</button>').join(''):'<p class="empty">На полке пока нет зарегистрированных мест</p>');
+ const [r,p]=String(key).split(':').map(Number);
+ const locations=everyBin().filter(b=>b.rack===r&&b.shelf===p).sort((a,b)=>slotOf(a)-slotOf(b));
+ const keys=new Set(locations.map(b=>b.key)),items=all().filter(i=>keys.has(i.loc));
+ return back('Склад','home')+'<h1>Полка '+p+'</h1><p class="sub">Стеллаж '+r+' · '+items.length+' поз.</p><div class="jt-open-shelves">'+items.map(i=>'<button class="jt-open-shelf" data-item="'+esc(i.id)+'"><span><b>'+esc(i.pn||i.name||i.code)+'</b><small>'+esc(i.name||'')+'</small></span><span>'+esc(i.qty)+' '+ARR+'</span></button>').join('')+'</div>'+(!items.length?'<p class="note">На полке пока нет деталей</p>':'')+'<details class="bin-tools"><summary>Места хранения · '+locations.length+'</summary>'+locations.map(b=>'<button class="btn wide" data-box="'+esc(b.key)+'">Место '+esc(slotOf(b))+' · '+items.filter(i=>i.loc===b.key).length+' поз.</button>').join('')+'</details>';
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-open-shelf]');if(b)go('openShelfView',b.dataset.openShelf)});
 function rack(r,shelves,counts){if(r!==1)return '<div class="jt-open-shelves">'+[...shelves.keys()].sort((a,b)=>b-a).map(p=>{const locs=shelves.get(p)||[];const total=locs.reduce((n,b)=>n+(counts.get(b.key)?.total||0),0);return '<button class="jt-open-shelf" data-open-shelf="'+r+':'+p+'"><span><b>Полка '+p+'</b><small>С'+r+'-П'+p+'</small></span><span>'+total+' поз. '+ARR+'</span></button>'}).join('')+'</div>';let h=`<div class="rack"><span class="up l"></span><span class="up r"></span><div class="in"><div class="plank"></div>`;
