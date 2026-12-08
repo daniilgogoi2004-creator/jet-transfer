@@ -22,3 +22,32 @@ test('/api/me returns the user id needed to find own tasks',()=>{
  const source=require('node:fs').readFileSync(require('node:path').join(__dirname,'app.js'),'utf8');
  assert.match(source,/app\.get\('\/api\/me',.*\bid:req\.user\.id\b/);
 });
+test('completion notifies the author and managers, edits and deletes are restricted',()=>{
+ const add=db.prepare('INSERT INTO users(id,login,pass_hash,full_name,position,role,active,tg_chat_id) VALUES(?,?,?,?,?,?,?,?)');
+ add.run(10,'chief','x','Chief','Chief','chief',1,'500');add.run(11,'dev','x','Dev','Dev','dev',1,null);
+ const texts=uid=>db.prepare("SELECT text FROM notifications WHERE recipient=? AND kind LIKE 'team-task%' ORDER BY id").pluck().all(uid);
+ const author={id:1,role:'staff'},worker={id:2,role:'staff'},chief={id:10,role:'chief'};
+ const {id}=tasks.create.immediate({title:'Job',assignees:[2]},author);
+ tasks.change.immediate(id,'done',worker);tasks.change.immediate(id,'done',worker);
+ for(const uid of [1,10,11]) assert.equal(texts(uid).filter(t=>t.includes('Задача выполнена: Job')).length,1);
+ assert.equal(texts(2).filter(t=>t.includes('выполнена')).length,0);
+ assert.throws(()=>tasks.update.immediate(id,{title:'No',assignees:[2]},worker),{status:403});
+ assert.throws(()=>tasks.remove.immediate(id,worker),{status:403});
+ tasks.update.immediate(id,{title:'Job 2',assignees:[2,11]},chief);
+ const t=tasks.list().find(x=>x.id===id);
+ assert.equal(t.title,'Job 2');assert.deepEqual(t.members.map(m=>[m.user_id,m.status]),[[11,'new'],[2,'done']]);
+ assert(texts(11).some(x=>x.startsWith('Новая задача: Job 2')));assert(texts(2).some(x=>x.startsWith('Задача изменена: Job 2')));
+ tasks.remove.immediate(id,author);
+ assert(!tasks.list().some(x=>x.id===id));assert(texts(11).includes('Задача отменена: Job 2'));
+ assert.throws(()=>tasks.remove.immediate(id,author),{status:404});
+});
+test('due reminders are sent once per stage, not at night and not for finished work',()=>{
+ const {id}=tasks.create.immediate({title:'Due',assignees:[2,11],due:'2030-05-10'},{id:1,role:'staff'});
+ tasks.change.immediate(id,'done',{id:11});
+ const got=uid=>db.prepare("SELECT kind FROM notifications WHERE recipient=? AND kit_id=? AND kind LIKE 'team-task:due%' ORDER BY id").pluck().all(uid,id).map(k=>k.split(':').pop());
+ const at=s=>tasks.remind.immediate(Date.parse(s+'+03:00'));
+ at('2030-05-08T12:00:00');at('2030-05-09T07:00:00');assert.deepEqual(got(2),[]);
+ at('2030-05-09T09:00:00');at('2030-05-09T15:00:00');assert.deepEqual(got(2),['tomorrow']);
+ at('2030-05-10T09:30:00');at('2030-05-11T09:30:00');at('2030-05-12T09:30:00');
+ assert.deepEqual(got(2),['tomorrow','today','late']);assert.deepEqual(got(1),['late']);assert.deepEqual(got(11),[]);
+});
