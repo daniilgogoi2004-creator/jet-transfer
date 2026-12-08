@@ -77,9 +77,9 @@ function writeKit(id,data,user,old,quiet=false){
   if(k.status==='assembling') notify('assembling',k,user,user.full_name+' ('+user.position+') начал сборку: '+k.name);
   if(k.status==='in_work'){
     const missing=k.lines.filter(l=>!l.done).map(l=>(l.pn||l.name||l.id)+' — '+l.n+' '+(l.unit||'шт'));
-    notify('in_work',k,user,'Набор собран и взят в работу: '+k.name+' — '+k.done+' позиций. '+(missing.length?'Не добрали, докупить: '+missing.join(', '):'Всё собрано.'));
+    notify('in_work',k,user,'Заявка собрана и взята в работу: '+k.name+' — '+k.done+' позиций. '+(missing.length?'Не добрали, докупить: '+missing.join(', '):'Всё собрано.'));
   }
-  if(k.status==='closed') notify('closed',k,user,'Набор закрыт: '+k.name+'. '+(k.summary||'Израсходовано: 0'));
+  if(k.status==='closed') notify('closed',k,user,'Заявка закрыта: '+k.name+'. '+(k.summary||'Израсходовано: 0'));
 }
 // Assignment changes are serialized with warehouse writes.
 const assignKit=db.transaction((id,action,user,targetLogin)=>{
