@@ -62,7 +62,7 @@ app.post('/api/telegram/login',(req,res)=>{
   res.cookie('jt',raw,{...cookie,maxAge:sessionAge}).json({ok:true});
 });
 app.use('/api',(req,res,next)=>{req.user=session(req);if(!req.user) return res.status(401).json({error:'Войди в профиль'});next();});
-app.get('/api/me',(req,res)=>res.json({...actor(req.user),role:req.user.role,telegram_linked:!!req.user.tg_chat_id}));
+app.get('/api/me',(req,res)=>res.json({id:req.user.id,...actor(req.user),role:req.user.role,telegram_linked:!!req.user.tg_chat_id}));
 app.post('/api/logout',(req,res)=>{
   db.prepare('DELETE FROM sessions WHERE token_hash=?').run(hash(req.headers.cookie.match(/(?:^|;\s*)jt=([\w-]+)/)[1]));
   res.clearCookie('jt',cookie).json({ok:true});

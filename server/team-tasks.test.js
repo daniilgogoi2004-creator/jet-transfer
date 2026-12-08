@@ -18,3 +18,7 @@ test('team tasks assign active users, queue notifications and track individual c
  assert.throws(()=>tasks.create.immediate({title:'Bad',assignees:[1],due:'2026-02-30'},{id:1}),{status:400});
  assert.equal(tasks.list().length,1);
 });
+test('/api/me returns the user id needed to find own tasks',()=>{
+ const source=require('node:fs').readFileSync(require('node:path').join(__dirname,'app.js'),'utf8');
+ assert.match(source,/app\.get\('\/api\/me',.*\bid:req\.user\.id\b/);
+});
