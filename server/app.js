@@ -112,6 +112,8 @@ app.get('/api/assignees',(req,res)=>res.json(db.prepare('SELECT id,login,full_na
 const teamTasks=require('./team-tasks');
 app.get('/api/tasks',(req,res)=>res.json(teamTasks.list()));
 app.post('/api/tasks',(req,res)=>res.status(201).json(teamTasks.create.immediate(req.body,req.user)));
+app.patch('/api/tasks/:id',(req,res)=>res.json(teamTasks.update.immediate(req.params.id,req.body,req.user)));
+app.delete('/api/tasks/:id',(req,res)=>res.json(teamTasks.remove.immediate(req.params.id,req.user)));
 app.patch('/api/tasks/:id/status',(req,res)=>res.json(teamTasks.change.immediate(req.params.id,req.body.status,req.user)));
 const admin=(req,res,next)=>req.user.role==='staff'?res.sendStatus(403):next();
 app.use('/api/users',admin);
@@ -162,4 +164,6 @@ app.use((err,req,res,next)=>{
   const status=err.code==='SQLITE_CONSTRAINT_UNIQUE'?409:err.status||500;
   res.status(status).json({error:err.code==='SQLITE_CONSTRAINT_UNIQUE'?'Логин уже занят':status===500?'Ошибка сервера':err.message});
 });
+const remindTasks=()=>{try{teamTasks.remind.immediate()}catch(e){console.warn('Task reminders failed:',e.message)}};
+remindTasks();setInterval(remindTasks,60000).unref();
 app.listen(Number(process.env.PORT||3000),'127.0.0.1',()=>startBot(db,hash));

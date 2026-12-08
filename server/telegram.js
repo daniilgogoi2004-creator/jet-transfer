@@ -393,7 +393,7 @@ async function startBot(db,hash){
   for(;;){
     try{await daily();await reminders();}catch{ /* retry */ }
     try{await syncGroup();await groupEvents();}catch{ /* retry on next cycle */ }
-    for(const n of db.prepare("SELECT n.id,n.text,u.tg_chat_id FROM notifications n JOIN users u ON u.id=n.recipient WHERE delivery='pending' AND active=1 AND (role IN ('chief','dev') OR n.kind LIKE 'assignment:%' OR n.kind='team-task') AND tg_chat_id IS NOT NULL ORDER BY n.id LIMIT 40").all()){
+    for(const n of db.prepare("SELECT n.id,n.text,u.tg_chat_id FROM notifications n JOIN users u ON u.id=n.recipient WHERE delivery='pending' AND active=1 AND (role IN ('chief','dev') OR n.kind LIKE 'assignment:%' OR n.kind LIKE 'team-task%') AND tg_chat_id IS NOT NULL ORDER BY n.id LIMIT 40").all()){
       try{
         for(let i=0;i<n.text.length;i+=4000) await call('sendMessage',{chat_id:n.tg_chat_id,text:n.text.slice(i,i+4000)});
         db.prepare("UPDATE notifications SET delivery='sent' WHERE id=?").run(n.id);
