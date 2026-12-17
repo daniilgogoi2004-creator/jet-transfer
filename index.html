@@ -12150,11 +12150,11 @@ function newCode(layout,r,s,n,self){const used=new Set(Object.values(layout).fil
 function fixCodes(layout){let ch=false;for(const b of Object.values(layout)){if(!b||typeof b!=='object')continue;if(!b.code||/^BX-/i.test(b.code)){b.code=b.rack?newCode(layout,b.rack,b.shelf,slotOf(b),b.key):b.key;ch=true}}return ch}
 function binByQR(raw){const a=String(raw||'').replace(/\s+/g,'').match(/^[СC](\d+)-?[ПP](\d+)-?[ЛL](\d+)(-\d+)?$/i);if(!a)return null;const c=qrAddr(a[1],a[2],a[3])+(a[4]||'');return everyBin().find(x=>x.code===c)||(a[4]?null:everyBin().find(x=>x.rack===+a[1]&&x.shelf===+a[2]&&slotOf(x)===+a[3]))||null}
 const slotOf=b=>b.slot||(/^\d+-(\d+)$/.test(b.key)?Number(b.key.split('-')[1]):0);
-const addr=b=>b&&b.rack?`С${b.rack} П${b.shelf} Л${slotOf(b)}`:(b?(b.last?'без места (был '+b.last+')':'без места'):'—');
-const addrLong=b=>b&&b.rack?`Стеллаж ${b.rack} · Полка ${b.shelf} · Лоток ${slotOf(b)}`:(b?'Вне стеллажа · '+b.code:'—');
+const addr=b=>b?.openShelf?'С'+b.rack+' П'+b.shelf:b&&b.rack?`С${b.rack} П${b.shelf} Л${slotOf(b)}`:(b?(b.last?'без места (был '+b.last+')':'без места'):'—');
+const addrLong=b=>b?.openShelf?place(b):b&&b.rack?`Стеллаж ${b.rack} · Полка ${b.shelf} · Лоток ${slotOf(b)}`:(b?'Вне стеллажа · '+b.code:'—');
 const nextSlot=(r,s,skip)=>{const used=new Set(everyBin().filter(x=>x.rack===r&&x.shelf===s&&x.key!==skip).map(slotOf));let n=1;while(used.has(n))n++;return n};
 const locName=k=>bins[k]?addrLong(bins[k]):k?'—':'Без лотка';
-const boxShort=k=>bins[k]?'Лоток '+addr(bins[k]):'Лоток';
+const boxShort=k=>bins[k]?.openShelf?place(bins[k]):bins[k]?'Лоток '+addr(bins[k]):'Лоток';
 const legacyPlace=k=>/^\d+-\d+$/.test(k)?'П'+k.replace('-','-Я'):locName(k);
 const ARR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16M14 6l6 6-6 6"/></svg>';
 const BACK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H4M10 6l-6 6 6 6"/></svg>';
@@ -12415,7 +12415,7 @@ try{Object.assign(bins,JSON.parse(localStorage.getItem('jt-bins')||'{}'))}catch(
 try{if(fixCodes(bins))localStorage.setItem('jt-bins',JSON.stringify(bins))}catch(e){}
 let qbox=new Set();try{qbox=new Set(JSON.parse(localStorage.getItem('jt-qbox')||'[]'))}catch(e){}
 async function saveQ(){try{writable();if(st.db)await st.db.doc('meta/queue').set({boxes:[...qbox]});else localStorage.setItem('jt-qbox',JSON.stringify([...qbox]))}catch(e){toast('Очередь не сохранилась');return false}return true}
-function queueRows(){return [...all().filter(i=>!i.printed).map(bagL),...[...qbox].filter(k=>bins[k]).map(k=>boxLabel(bins[k]))]}
+function queueRows(){return [...all().filter(i=>!i.printed&&!i.stockCheck).map(bagL),...[...qbox].filter(k=>bins[k]).map(k=>boxLabel(bins[k]))]}
 function readStock(){
   const data=JSON.parse(localStorage.getItem(LS)||'{}');
   const log=data.log||[];
@@ -12429,6 +12429,7 @@ window.addEventListener('storage',e=>{
 function stockChange(current,id,op){
   if(op.type!=='new'&&!current)throw Error('Пакет уже удалён');
   if(op.type==='new'&&current)throw Error('Код уже занят');
+  if(current?.stockCheck&&(['qty','recount'].includes(op.type)||(op.type==='edit'&&current.stockCheck==='hold'&&op.patch.qty)))throw Error(checkLabel(current));
   let item=current?{...current}:{id,code:id,printed:false};
   let act='',note='';
   switch(op.type){
@@ -12561,7 +12562,11 @@ async function operation(action){
 }
 
 /* навигация */
-function go(view,arg){if(pick&&(view!==st.view||arg!==st.arg)){pick=null;pickBar()}if(view==='box'&&(st.view!=='box'||st.arg!==arg)){boxTab='bags';boxQuery='';boxLog=null;boxLoad++}if(view==='list')resultLimit=50;if(view!=='item')st.justAdded=null;if(view!==st.view||arg!==st.arg)st.prev={view:st.view,arg:st.arg};st.view=view;st.arg=arg;render();window.scrollTo(0,0)}
+function go(view,arg){
+  if(view==='box'&&bins[arg]?.openShelf){const b=bins[arg];view='openShelfView';arg=b.rack+':'+b.shelf}
+  if(view==='openShelfView')activeRack=Number(String(arg).split(':')[0])||activeRack;
+  if(view==='box'&&bins[arg]?.rack)activeRack=bins[arg].rack;
+  if(pick&&(view!==st.view||arg!==st.arg)){pick=null;pickBar()}if(view==='box'&&(st.view!=='box'||st.arg!==arg)){boxTab='bags';boxQuery='';boxLog=null;boxLoad++}if(view==='list')resultLimit=50;if(view!=='item')st.justAdded=null;if(view!==st.view||arg!==st.arg)st.prev={view:st.view,arg:st.arg};st.view=view;st.arg=arg;render();window.scrollTo(0,0)}
 const tabOf=v=>({overview:'overview',tasks:'tasks',aircraft:'aircraft',kitReport:'kits',buyList:'kits',needList:'kits',kits:'kits',kitNew:'kits',kitBack:'kits',home:'home',openShelfView:'home',box:'home',item:'home',form:'home',list:'list',log:'log',labels:'labels'})[v];
 function render(){
   if(hosted&&!account)return;
@@ -12575,6 +12580,7 @@ function render(){
   const V={overview,tasks,aircraft,profile,users,userForm,notifications,home,openShelfView,box,item,form,list,log,labels,excelTools,matches,countView,placement,stockForm,returnView,seqIssue,kits,kitNew,kitBack,needList,buyList,kitReport}[st.view]||home;
   $('#app').innerHTML=(['overview','home'].includes(st.view)&&st.mode!=='Только на этом устройстве'?'<p class="note" role="status">'+esc(st.mode)+'</p>':'')+ban+V(st.arg);
   document.querySelector('.bnav').hidden=false;
+  if(st.view==='home')switchRack(0);
   if(st.view==='excelTools')loadRule();
   if(st.view==='form')bindForm();
   if(st.view==='box'){
@@ -12583,10 +12589,10 @@ function render(){
   }
   if(st.view==='labels')refreshGallery();
   if(st.view==='kitBack')kitUsed();
-  const nb=document.querySelector('[data-nav=labels]'),qn=Object.values(st.items).reduce((n,i)=>n+Number(!i.printed),0)+[...qbox].filter(k=>bins[k]).length;let s=nb.querySelector('.nb');
+  const nb=document.querySelector('[data-nav=labels]'),qn=Object.values(st.items).reduce((n,i)=>n+Number(!i.printed&&!i.stockCheck),0)+[...qbox].filter(k=>bins[k]).length;let s=nb.querySelector('.nb');
   if(qn){if(!s){s=document.createElement('span');s.className='nb';nb.append(s)}s.textContent=qn}else if(s)s.remove();
   const bell=document.querySelector('[data-low-stock]'),lowN=manager()?notices.filter(n=>!n.seen).length:Object.values(st.items).filter(isLow).length;let bb=bell?.querySelector('.nb');if(bell){if(lowN){if(!bb){bb=document.createElement('span');bb.className='nb bell-nb';bell.append(bb)}bb.textContent=lowN}else if(bb)bb.remove()}
-  if(st.hl){const el=document.querySelector('.bin[data-box="'+st.hl+'"]');if(el){el.classList.add('hl');setTimeout(()=>el.scrollIntoView({block:'center',behavior:'smooth'}),80)}st.hl=null}
+  if(st.hl){const b=bins[st.hl],el=b?.rack>1?document.querySelector('[data-open-shelf="'+Number(b.rack)+':'+Number(b.shelf)+'"]'):document.querySelector('.bin[data-box="'+st.hl+'"]');if(el){el.classList.add('hl');setTimeout(()=>el.scrollIntoView({block:'center',behavior:'smooth'}),80)}st.hl=null}
 }
 function seqIssue(a){const ids=(a?.ids||[]).filter(id=>st.items[id]);if(!ids.length)return back('Склад','home')+'<p class="empty">Список пуст</p>';
   return back('Склад','home')+'<h1>Списание со склада</h1><p class="sub">'+ids.length+' '+plural(ids.length,'пакет','пакета','пакетов')+'. Проверь количество и спиши разом</p><form id="seq-form">'+ids.map(id=>{const i=st.items[id],f=fractional(i.unit);return '<div class="card seq-row"><div class="ct"><b>'+esc(i.pn||i.name)+'</b><small>'+esc(i.pn?i.name:i.code)+' · '+esc(locName(i.loc))+' · есть '+esc(i.qty)+' '+esc(i.unit)+'</small></div><input class="seq-n" data-id="'+esc(id)+'" type="number" inputmode="decimal" min="0" max="'+esc(i.qty)+'" step="'+(f?'0.001':'1')+'" value="'+esc(Math.min(a.n?.[id]??1,i.qty))+'" aria-label="Сколько списать"><button type="button" class="qx" data-seq-del="'+esc(id)+'" aria-label="Убрать">×</button></div>'}).join('')
@@ -12641,7 +12647,7 @@ function kits(){const list=openKits(),d=kitDraft,dl=d?.lines?.length||0,dd=d?.li
 document.addEventListener('click',e=>{const b=e.target.closest('[data-jt-kit-tab]');if(b){jtKitTab=b.dataset.jtKitTab;render();}});
 function kitFound(){const d=kitDraft,q=String(d?.q||'').trim().toUpperCase();
   const tray=d?.tray&&bins[d.tray]?d.tray:null;
-  const src=q?all().filter(i=>[i.pn,i.name,i.code,i.ext].some(v=>String(v||'').toUpperCase().includes(q))).slice(0,8):tray?all().filter(i=>i.loc===tray):[];
+  const src=q?all().filter(i=>!i.stockCheck&&[i.pn,i.name,i.code,i.ext].some(v=>String(v||'').toUpperCase().includes(q))).slice(0,8):tray?all().filter(i=>!i.stockCheck&&i.loc===tray):[];
   if(!q&&!tray)return '';
   const have=new Set(d.lines.map(l=>l.id));const src2=q?src.filter(i=>!have.has(i.id)):src;if(q&&!src2.length)return '';
   return (tray&&!q?'<div class="kit-tray">'+esc(boxShort(tray))+' · выбери пакеты</div>':q?'<div class="kit-tray">Добавить со склада</div>':'')+(src2.length?src2.map(i=>'<button type="button" class="card kit-pick'+(have.has(i.id)?' on':'')+'" data-kit-add="'+esc(i.id)+'"><span class="ct"><b>'+esc(i.pn||i.name)+'</b><small>'+esc(i.pn?i.name+' · ':'')+esc(addr(bins[i.loc]))+' · есть '+esc(i.qty)+' '+esc(i.unit||'шт')+'</small></span><span class="kit-plus">'+(have.has(i.id)?'✓':'+')+'</span></button>').join(''):'<p class="note">Ничего не найдено</p>')}
@@ -12859,7 +12865,7 @@ function groupNorms(){const names=[...new Set(Object.values(st.items).map(i=>i.n
   return '<details class="bin-tools"><summary>Нормы «на исходе» для группы</summary><form id="norm-form" class="box"><div class="field"><label for="norm-g">Группа (наименование)</label><select id="norm-g">'+names.map(n=>{const c=Object.values(st.items).filter(i=>i.name===n).length;return '<option value="'+esc(n)+'">'+esc(n)+' · '+c+'</option>'}).join('')+'</select></div><div class="field"><label for="norm-v">Минимальный остаток, шт</label><input id="norm-v" type="number" min="0" step="1" required></div><p class="note">Применится ко всем пакетам группы. Для отдельного пакета норму можно поменять в его карточке.</p><button class="btn pri wide">Применить к группе</button></form></details>'}
 document.addEventListener('submit',e=>{if(e.target.id!=='norm-form')return;e.preventDefault();const g=$('#norm-g').value,v=Math.max(0,Number($('#norm-v').value));
   operation(async()=>{let ok=0;for(const it of Object.values(st.items).filter(i=>i.name===g)){if(Number(it.min||0)===v)continue;const {item}=await commitStock(it.id,{type:'edit',before:it,patch:{min:v}});st.items[it.id]=item;ok++}render();toast('Норма '+v+' шт для «'+g+'»: обновлено '+ok)})});
-document.addEventListener('click',e=>{const t=e.target.closest('[data-show-rack]');if(!t)return;st.hl=t.dataset.showRack;go('home')});
+document.addEventListener('click',e=>{const t=e.target.closest('[data-show-rack]');if(!t)return;st.hl=t.dataset.showRack;activeRack=bins[st.hl]?.rack||activeRack;go('home')});
 const back=(txt,act)=>`<button class="back" data-back="${act}">${BACK}${esc(txt)}</button>`;
 
 let rackMeta={};try{rackMeta=JSON.parse(localStorage.getItem('jt-racks')||'{}')||{}}catch(e){}
@@ -12883,7 +12889,7 @@ async function applyRack(r,P,Ns,place){
   let added=0,removed=0,kept=0;
   await navigator.locks.request('jt-bins',async()=>{
     const layout={...initialBins(),...JSON.parse(localStorage.getItem('jt-bins')||'{}')};
-    const mine=Object.values(layout).filter(b=>b.rack===r);
+    const mine=Object.values(layout).filter(b=>b.rack===r&&!b.openShelf);
     for(const b of mine){if(b.shelf>P||slotOf(b)>(Ns[b.shelf-1]||0)){if(used.has(b.key)){kept++;continue}layout[b.key]={...b,last:addr(b),rack:0,shelf:0,slot:0};removed++}}
     for(let p=1;p<=P;p++)for(let n=1;n<=Ns[p-1];n++){if(Object.values(layout).some(b=>b.rack===r&&b.shelf===p&&slotOf(b)===n))continue;const old=Object.values(layout).find(b=>!b.rack&&b.code===qrAddr(r,p,n));if(old){layout[old.key]={...old,rack:r,shelf:p,slot:n};added++;continue}const k='X'+fresh();layout[k]={key:k,code:newCode(layout,r,p,n,k),rack:r,shelf:p,slot:n};qbox.add(k);added++}
     localStorage.setItem('jt-bins',JSON.stringify(layout));bins=layout;
@@ -12894,18 +12900,96 @@ async function applyRack(r,P,Ns,place){
 }
 document.addEventListener('click',e=>{const t=e.target.closest('[data-rack-edit],[data-rack-new],[data-rack-cancel]');if(!t)return;
   if(t.dataset.rackEdit)rackEdit={r:Number(t.dataset.rackEdit),isNew:false};
-  else if('rackNew' in t.dataset){const max=Math.max(0,...everyBin().map(b=>b.rack||0));rackEdit={r:max+1,isNew:true}}
+  else if('rackNew' in t.dataset){const max=Math.max(0,...everyBin().map(b=>b.rack||0),...Object.keys(rackMeta).map(Number).filter(Number.isFinite));rackEdit={r:max+1,isNew:true}}
   else rackEdit=null;
   render();setTimeout(()=>document.querySelector('.rack-form')?.scrollIntoView({block:'center',behavior:'smooth'}),60)});
 document.addEventListener('submit',e=>{const f=e.target;if(!f.matches('.rack-form'))return;e.preventDefault();
   const r=Number(f.dataset.rack),P=Math.min(12,Math.max(1,Number(f.elements.p.value)||1)),Ns=Array.from({length:P},(_,i)=>{const v=f.querySelector('[data-shelf="'+(i+1)+'"]')?.value;return v===''||v==null?6:Math.min(12,Math.max(0,Math.round(Number(v))||0))});
-  operation(async()=>{const x=await applyRack(r,P,Ns,f.elements.place.value);const N=new Set(Ns).size===1?Ns[0]:'разное';rackEdit=null;render();
+  operation(async()=>{const x=await applyRack(r,P,Ns,f.elements.place.value);const N=new Set(Ns).size===1?Ns[0]:'разное';rackEdit=null;activeRack=r;render();
     toast('Стеллаж '+r+' сохранён'+(x.added?' · добавлено лотков: '+x.added:'')+(x.removed?' · снято: '+x.removed:'')+(x.kept?' · не сняты (не пустые): '+x.kept:''))})});
+let activeRack=1;
+const openLocation=b=>!!b?.openShelf;
+const checkLabel=i=>i.stockCheck==='hold'?'Не выдавать':i.stockCheck==='count'?'Уточнить количество':'';
+function rackCarousel(racks,counts){
+  const ids=[...racks.keys()].sort((a,b)=>a-b);
+  if(!racks.has(activeRack))activeRack=ids[0];
+  const arrow=(direction,svg,label)=>ids.length<2?'':`<button type="button" class="jt-rack-arrow" data-rack-step="${direction}" aria-label="${label}">${svg}</button>`;
+  return `<section class="home-rack jt-rack-deck" aria-label="Стеллажи" aria-roledescription="карусель" data-noswipe>
+    <div class="jt-rack-switch">
+      ${arrow(-1,BACK,'Предыдущий стеллаж')}
+      <div class="jt-rack-current" aria-live="polite" aria-atomic="true"></div>
+      ${arrow(1,ARR,'Следующий стеллаж')}
+    </div>
+    <div class="jt-rack-pages">${ids.map(r=>{
+      const shelves=racks.get(r),place=rackMeta[r]?.place;
+      const n=shelves.size,packs=[...shelves.values()].flat().reduce((s,b)=>s+(counts.get(b.key)?.total||0),0);
+      const detail=n+' '+plural(n,'полка','полки','полок')+' · '+packs+' '+plural(packs,'позиция','позиции','позиций');
+      return `<section data-rack-page="${r}" data-summary="${detail}" ${r===activeRack?'':'hidden'}>
+        ${place?'<p class="note">'+esc(place)+'</p>':''}
+        ${rackEdit&&!rackEdit.isNew&&rackEdit.r===r?rackForm(r,false):''}
+        ${rack(r,shelves,counts)}
+        ${!st.db?'<button type="button" class="btn wide" data-rack-edit="'+r+'">Настроить стеллаж</button>':''}
+      </section>`;
+    }).join('')}</div>
+    ${ids.length>1?`<div class="jt-rack-steps">${ids.map(r=>`<button type="button" aria-label="Стеллаж ${r}" data-rack-target="${r}">${r}</button>`).join('')}</div>`:''}
+  </section>`;
+}
+function switchRack(step,target){
+  const root=$('.jt-rack-deck');
+  if(!root)return;
+  const pages=[...root.querySelectorAll('[data-rack-page]')];
+  const from=pages.findIndex(el=>+el.dataset.rackPage===activeRack);
+  const to=target?pages.findIndex(el=>+el.dataset.rackPage===target):from+step;
+  if(!pages[to]||(rackEdit&&from!==to))return;
+  activeRack=Number(pages[to].dataset.rackPage);
+  $('#tray-legend').style.display=activeRack===1?'':'none';
+  for(const el of pages)el.hidden=el!==pages[to];
+  root.querySelector('.jt-rack-current').innerHTML='<strong>Стеллаж '+activeRack+'</strong><small>'+esc(pages[to].dataset.summary)+'</small>';
+  for(const el of root.querySelectorAll('[data-rack-step]'))el.disabled=!!rackEdit||!pages[to+Number(el.dataset.rackStep)];
+  for(const el of root.querySelectorAll('[data-rack-target]')){
+    el.setAttribute('aria-current',String(+el.dataset.rackTarget===activeRack));
+    el.disabled=!!rackEdit;
+  }
+  if(from!==to&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
+    pages[to].animate?.([{opacity:.55,transform:'translateX('+(to>from?22:-22)+'px)'},{opacity:1,transform:'translateX(0)'}],{duration:175,easing:'ease-out'});
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-rack-step],[data-rack-target]');
+  if(b)switchRack(Number(b.dataset.rackStep||0),Number(b.dataset.rackTarget||0));
+});
+document.addEventListener('keydown',e=>{
+  if(!e.target.closest('.jt-rack-deck')||e.target.closest('input,textarea,select')||rackEdit)return;
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+    e.preventDefault();switchRack(e.key==='ArrowLeft'?-1:1);
+    $('.jt-rack-steps [aria-current=true]')?.focus({preventScroll:true});
+  }
+});
+let rackTouch=null;
+document.addEventListener('touchstart',e=>{
+  const root=e.target.closest('.jt-rack-deck');
+  rackTouch=null;
+  if(!root||rackEdit||e.touches.length!==1||e.target.closest('input,select,textarea,form'))return;
+  const t=e.touches[0];rackTouch={root,x:t.clientX,y:t.clientY,id:t.identifier};
+},{passive:true});
+document.addEventListener('touchcancel',()=>{rackTouch=null},{passive:true});
+document.addEventListener('touchend',e=>{
+  const first=rackTouch;rackTouch=null;
+  if(!first||!first.root.isConnected||e.touches.length)return;
+  const t=e.changedTouches[0];if(t.identifier!==first.id)return;
+  const dx=t.clientX-first.x,dy=t.clientY-first.y;
+  if(Math.abs(dx)<45||Math.abs(dx)<1.6*Math.abs(dy))return;
+  if(e.cancelable)e.preventDefault();
+  switchRack(dx<0?1:-1);
+},{passive:false});
 function openShelfView(key){
- const [r,p]=String(key).split(':').map(Number);
- const locations=everyBin().filter(b=>b.rack===r&&b.shelf===p).sort((a,b)=>slotOf(a)-slotOf(b));
- const keys=new Set(locations.map(b=>b.key)),items=all().filter(i=>keys.has(i.loc));
- return back('Склад','home')+'<h1>Полка '+p+'</h1><p class="sub">Стеллаж '+r+' · '+items.length+' поз.</p><div class="jt-open-shelves">'+items.map(i=>'<button class="jt-open-shelf" data-item="'+esc(i.id)+'"><span><b>'+esc(i.pn||i.name||i.code)+'</b><small>'+esc(i.name||'')+'</small></span><span>'+esc(i.qty)+' '+ARR+'</span></button>').join('')+'</div>'+(!items.length?'<p class="note">На полке пока нет деталей</p>':'')+'<details class="bin-tools"><summary>Места хранения · '+locations.length+'</summary>'+locations.map(b=>'<button class="btn wide" data-box="'+esc(b.key)+'">Место '+esc(slotOf(b))+' · '+items.filter(i=>i.loc===b.key).length+' поз.</button>').join('')+'</details>';
+  const [r,p]=String(key).split(':').map(Number);
+  const locations=everyBin().filter(b=>b.rack===r&&b.shelf===p).sort((a,b)=>slotOf(a)-slotOf(b));
+  const shelf=locations.find(openLocation),trays=locations.filter(b=>!openLocation(b));
+  const keys=new Set(locations.map(b=>b.key)),items=all().filter(i=>keys.has(i.loc));
+  return back('Стеллаж '+r,'home')+'<h1>Полка '+p+'</h1><p class="sub">Стеллаж '+r+' · '+items.length+' '+plural(items.length,'позиция','позиции','позиций')+'</p>'
+    +(items.map(i=>card(i,!!trays.length)).join('')||'<p class="note">На полке пока нет позиций</p>')
+    +(shelf?'<button type="button" class="btn wide" data-new="'+esc(shelf.key)+'">Добавить на полку</button>':'')
+    +(trays.length?'<details class="bin-tools"><summary>Лотки · '+trays.length+'</summary>'+trays.map(b=>'<button class="btn wide" data-box="'+esc(b.key)+'">Лоток '+esc(slotOf(b))+' · '+items.filter(i=>i.loc===b.key).length+' поз.</button>').join('')+'</details>':'');
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-open-shelf]');if(b)go('openShelfView',b.dataset.openShelf)});
 function rack(r,shelves,counts){if(r!==1)return '<div class="jt-open-shelves">'+[...shelves.keys()].sort((a,b)=>b-a).map(p=>{const locs=shelves.get(p)||[];const total=locs.reduce((n,b)=>n+(counts.get(b.key)?.total||0),0);return '<button class="jt-open-shelf" data-open-shelf="'+r+':'+p+'"><span><b>Полка '+p+'</b><small>С'+r+'-П'+p+'</small></span><span>'+total+' поз. '+ARR+'</span></button>'}).join('')+'</div>';let h=`<div class="rack"><span class="up l"></span><span class="up r"></span><div class="in"><div class="plank"></div>`;
@@ -13008,7 +13092,7 @@ function home(){
     if(isLow(i)){group.low=true;low++}counts.set(i.loc,group);
   }
   for(const b of everyBin()){
-    boxes++;if(!b.rack){detached.push(b);continue}
+    if(!openLocation(b))boxes++;if(!b.rack){detached.push(b);continue}
     if(!racks.has(b.rack))racks.set(b.rack,new Map());
     const shelves=racks.get(b.rack);if(!shelves.has(b.shelf))shelves.set(b.shelf,[]);shelves.get(b.shelf).push(b);
   }
@@ -13025,9 +13109,9 @@ function home(){
     <div id="detached-results">${detached.map(b=>{const n=counts.get(b.key)?.total||0;return `<button class="btn wide" data-box="${esc(b.key)}" data-bin-code="${esc([b.code,b.last||''].join(' '))}">Лоток без места${b.last?' · был '+esc(b.last):''} · ${n} ${plural(n,'пакет','пакета','пакетов')}</button>`}).join('')}</div>
     <p id="detached-empty" hidden>Лоток с таким кодом не найден</p></details>`:''}
   </section><section class="home-racks">
-  ${[...racks.keys()].sort((a,b)=>a-b).map(r=>{const dm=rackDims(r);return `<section class="home-rack"><h2>${actionIcon('M3 21l2-17h14l2 17 M5 9h14 M4 16h16')}<span class="rk-t">Стеллаж ${r}${rackMeta[r]?.place?`<em>${esc(rackMeta[r].place)}</em>`:''}</span><small>${dm.p} ${plural(dm.p,'полка','полки','полок')} · ${everyBin().filter(b=>b.rack===r).length} лот.</small><button type="button" class="rk-gear" data-rack-edit="${r}" aria-label="Настроить стеллаж ${r}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button></h2>${rackEdit&&!rackEdit.isNew&&rackEdit.r===r?rackForm(r,false):''}${rack(r,racks.get(r),counts)}</section>`}).join('')}
-  ${rackEdit?.isNew?rackForm(rackEdit.r,true):'<button type="button" class="btn wide rk-add" data-rack-new>+ Добавить стеллаж</button>'}
-  <div class="legend"><i></i>Пакетов в лотке<b></b>на исходе</div>
+  ${rackCarousel(racks,counts)}
+  ${st.db?'':rackEdit?.isNew?rackForm(rackEdit.r,true):'<button type="button" class="btn wide rk-add" data-rack-new>+ Добавить стеллаж</button>'}
+  <div class="legend" id="tray-legend"><i></i>Пакетов в лотке<b></b>на исходе</div>
   <details class="box tools-box"><summary>Дополнительные инструменты</summary>
     <button class="btn wide" data-nav="excelTools">Excel и закупки</button>
     <button class="btn wide" data-place>Разложить несколько пакетов в лоток</button>
@@ -13059,7 +13143,7 @@ function partThumb(name){
   const kind=[[/болт|\bbolt/i,'bolt'],[/шайб|washer/i,'washer'],[/гайк|гайка|\bnut/i,'nut']].find(([pattern])=>pattern.test(name||''));
   return kind ? '<span aria-hidden="true" class="part-thumb '+kind[1]+'"></span>' : '';
 }
-function card(i,showLoc){const pk=pick&&pick.has(i.id);return `<button class="card${pick?' picking':''}${pk?' picked':''}" data-item="${esc(i.id)}"${pick?` aria-pressed="${pk}"`:''}>${pick?'<span class="pk"></span>':''}${catalogThumb(i)}<span class="ct"><b>${esc(i.pn||i.name)}</b><small>${esc(i.pn?i.name+' · '+i.code:i.code)}${showLoc?` · <span class="sq">${esc(locName(i.loc))}</span>`:''}</small></span><span class="q"><b>${esc(i.qty)} ${esc(i.unit||'шт')}</b>${isLow(i)?'<small>На исходе</small>':''}</span>${pick?'':`<span class="go">${ARR}</span>`}</button>`}
+function card(i,showLoc){const pk=pick&&pick.has(i.id);return `<button class="card${pick?' picking':''}${pk?' picked':''}" data-item="${esc(i.id)}"${pick?` aria-pressed="${pk}"`:''}>${pick?'<span class="pk"></span>':''}${catalogThumb(i)}<span class="ct"><b>${esc(i.pn||i.name)}</b><small>${esc(i.pn?i.name+' · '+i.code:i.code)}${showLoc?` · <span class="sq">${esc(locName(i.loc))}</span>`:''}</small></span><span class="q${checkLabel(i)?' jt-verify':''}"><b>${checkLabel(i)||esc(i.qty)+' '+esc(i.unit||'шт')}</b>${isLow(i)?'<small>На исходе</small>':''}</span>${pick?'':`<span class="go">${ARR}</span>`}</button>`}
 function binTools(b,origin){
   const base=b||origin||{},suffix=b?'move':'create';
   return `<details class="bin-tools"><summary>${b?(b.rack?'Переместить лоток':'Вернуть на стеллаж'):(origin?'Добавить новый лоток':'Добавить лоток')}</summary>
@@ -13190,9 +13274,10 @@ function item(id){const i=st.items[id];if(!i)return home();
   let mv='';if(st.pending===id){mv='<button class="btn pri wide" data-scan-target>Сканировать QR лотка</button><p class="note">Или выбери лоток вручную</p><div class="mini">';for(const b of everyBin()){mv+=`<button class="btn" data-to="${b.key}">${locName(b.key)}</button>`;}mv+='</div>'}
   const just=st.justAdded===id?`<div class="qcard just"><b>Пакет принят</b><p class="note" style="margin:4px 0 0">Этикетка уже в очереди печати. Распечатать сейчас или оставить в очереди?</p><div class="row2" style="margin-top:14px"><button class="btn pri" data-printnow="${esc(id)}">Распечатать сейчас</button><button class="btn" data-keepq>Оставить в очереди</button></div></div>`:'';
   return `${back(i.loc?boxShort(i.loc):'Склад',i.loc?'box:'+i.loc:'home')}${just}<div class="item-head">${catalogThumb(i)}<div><h1>${esc(i.pn||i.name)}</h1><p class="sub">${esc(i.pn?i.name+' · ':'')}${esc(i.code)}${i.sn?' · S/N '+esc(i.sn):''}</p></div></div>
-  ${catalogPanel(i)}<div class="stock-panel sp2"><div class="sp2-loc"><span class="sp2-pin" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg></span><span class="sp2-t">${esc(i.loc&&bins[i.loc]?.rack?boxShort(i.loc):locName(i.loc))}</span>${i.loc&&bins[i.loc]?.rack?`<button type="button" class="sp2-show" data-show-rack="${esc(i.loc)}">Показать ›</button>`:''}</div><div class="big">${esc(i.qty)} <span>${esc(i.unit||'шт')}</span></div>${isLow(i)?'<div class="warnline">На исходе — пора заказать</div>':''}${Number(i.min)>0?`<p class="note">Минимальный остаток: ${esc(i.min)}</p>`:''}
-  <div class="stepper"><button class="btn" data-st="-1">−</button><input id="n" type="number" inputmode="decimal" step="${fractional(i.unit)?0.001:1}" min="${fractional(i.unit)?0.001:1}" value="1" aria-label="Количество"><button class="btn" data-st="1">+</button></div>
-  <div class="row2"><button class="btn red" data-out="${esc(id)}">Списать</button><button class="btn pri" data-in="${esc(id)}">Добавить</button></div></div>
+  ${i.shelfNote?'<p class="note jt-remark">'+esc(i.shelfNote)+'</p>':''}
+  ${catalogPanel(i)}<div class="stock-panel sp2"><div class="sp2-loc"><span class="sp2-pin" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg></span><span class="sp2-t">${esc(i.loc&&bins[i.loc]?.rack?boxShort(i.loc):locName(i.loc))}</span>${i.loc&&bins[i.loc]?.rack?`<button type="button" class="sp2-show" data-show-rack="${esc(i.loc)}">Показать ›</button>`:''}</div>${checkLabel(i)?'<div class="jt-verify">'+checkLabel(i)+'</div>':`<div class="big">${esc(i.qty)} <span>${esc(i.unit||'шт')}</span></div>`}${isLow(i)?'<div class="warnline">На исходе — пора заказать</div>':''}${Number(i.min)>0?`<p class="note">Минимальный остаток: ${esc(i.min)}</p>`:''}
+  ${checkLabel(i)?(i.stockCheck==='count'?'<button class="btn pri wide" data-edit="'+esc(id)+'">Указать количество</button>':''):`<div class="stepper"><button class="btn" data-st="-1">−</button><input id="n" type="number" inputmode="decimal" step="${fractional(i.unit)?0.001:1}" min="${fractional(i.unit)?0.001:1}" value="1" aria-label="Количество"><button class="btn" data-st="1">+</button></div>
+  <div class="row2"><button class="btn red" data-out="${esc(id)}">Списать</button><button class="btn pri" data-in="${esc(id)}">Добавить</button></div>`}</div>
   <div class="item-actions ia2">
     <button class="btn" data-mv="${esc(id)}">${actionIcon('M5 12h14 M14 7l5 5-5 5')}<span>${i.loc?'Переместить':'Положить в лоток'}</span><i>›</i></button>
     <button class="btn" data-itemlabel="${esc(id)}">${actionIcon('M4 5h16v14H4z M7 8h6 M7 12h4')}<span>Этикетка пакета</span><i>›</i></button>
@@ -13200,15 +13285,16 @@ function item(id){const i=st.items[id];if(!i)return home();
   </div>${packagePhoto(i)}${mv}`}
 function form(a){const it=a&&a.id?st.items[a.id]:null,e=it||{name:'',pn:'',qty:'',unit:'шт',min:'',loc:(a&&a.loc)||'',ext:(a&&a.ext)||''};
   const gr=new Map();for(const b of everyBin().sort((a,c)=>(a.rack||999)-(c.rack||999)||(a.shelf||0)-(c.shelf||0)||slotOf(a)-slotOf(c))){const g=b.rack?place(b):'Вне стеллажа';if(!gr.has(g))gr.set(g,[]);gr.get(g).push(b)}
-  const opts=[...gr].map(([g,list])=>`<optgroup label="${esc(g)}">${list.map(b=>`<option value="${b.key}"${b.key===e.loc?' selected':''}>${b.rack?'Лоток '+slotOf(b)+'  ·  '+esc(addr(b)):'Лоток без места'}</option>`).join('')}</optgroup>`);
+  const opts=[...gr].map(([g,list])=>`<optgroup label="${esc(g)}">${list.map(b=>`<option value="${b.key}"${b.key===e.loc?' selected':''}>${b.openShelf?'На полке · '+esc(addr(b)):b.rack?'Лоток '+slotOf(b)+'  ·  '+esc(addr(b)):'Лоток без места'}</option>`).join('')}</optgroup>`);
   return `${back(it?'Пакет':boxShort(e.loc),it?'item:'+it.id:'box:'+e.loc)}<h1>${it?'Изменить пакет':'Принять пакет'}</h1>
   <form id="f"><div class="field"><label for="fPn">P/N или ГОСТ</label><input id="fPn" value="${esc(e.pn)}" placeholder="AN3-10A"></div>
   <div class="field"><label for="fName">Наименование</label><input id="fName" required value="${esc(e.name)}" placeholder="Болт"></div>
-  <div class="f2"><div class="field"><label for="fQty">Количество</label><input id="fQty" type="number" inputmode="decimal" step="any" min="0" required value="${esc(e.qty)}"></div>
+  <div class="f2"><div class="field"><label for="fQty">Количество</label><input id="fQty" type="number" inputmode="decimal" step="any" min="0" required value="${e.stockCheck==='count'?'':esc(e.qty)}" ${e.stockCheck==='hold'?'readonly':''}></div>
   <div class="field"><label for="fUnit">Единица</label><select id="fUnit">${['шт','уп','м','кг','л'].map(u=>`<option${u===e.unit?' selected':''}>${u}</option>`).join('')}</select></div>
   <div class="field"><label for="fLoc">Лоток</label><select id="fLoc"><option value="">Без лотка · привязать по QR</option>${opts.join('')}</select></div>
   <div class="field"><label for="fMin">Минимальный остаток</label><input id="fMin" type="number" inputmode="decimal" step="any" min="0" value="${esc(e.min)}" placeholder="например 10"></div></div>
   <div class="field"><label for="fSn">Серийный номер (S/N), если есть</label><input id="fSn" value="${esc(e.sn)}"></div>
+  ${it&&(it.shelfNote||it.stockCheck)?'<div class="field"><label for="fShelfNote">Примечание</label><input id="fShelfNote" maxlength="500" value="'+esc(it.shelfNote||'')+'"></div>':''}
   <div class="field"><label for="fExt">Заводской штрих-код</label><input id="fExt" value="${esc(e.ext)}" placeholder="если есть на пакете"></div>
   <button class="btn pri wide" style="margin-top:20px">${it?'Сохранить':'Принять пакет'}</button>
   ${it?`<button type="button" class="btn red wide" style="margin-top:12px" data-del="${esc(it.id)}">Удалить пакет</button>`:''}</form>`}
@@ -13222,6 +13308,8 @@ function bindForm(){const it=st.arg&&st.arg.id?st.items[st.arg.id]:null;
   $('#f').addEventListener('submit',async ev=>{ev.preventDefault();
     const d={sn:$('#fSn').value.trim(),name:$('#fName').value.trim(),pn:$('#fPn').value.trim(),loc:$('#fLoc').value,qty:Math.max(0,Number($('#fQty').value)),unit:$('#fUnit').value,min:Math.max(0,Number($('#fMin').value)),ext:$('#fExt').value.trim()};
     if(!d.name)return;
+    if(it?.stockCheck==='count')d.stockCheck='';
+    if($('#fShelfNote'))d.shelfNote=$('#fShelfNote').value.trim();
     const patch=it?Object.fromEntries(Object.entries(d).filter(([k,v])=>it[k]!==v)):{};
     return operation(async()=>{
       const {item}=await commitStock(it?.id,it?{type:'edit',before:it,patch}:{type:'new',data:d});
@@ -13230,15 +13318,15 @@ function bindForm(){const it=st.arg&&st.arg.id?st.items[st.arg.id]:null;
 function matches(ids){return back('Сканирование','home')+'<h1>Выбери пакет</h1><p class="sub">Совпало несколько пакетов. Проверь адрес и остаток.</p>'+ids.map(id=>st.items[id]?card(st.items[id],true):'').join('')}
 let resultLimit=50;
 function searchResults(){
-  const q=st.q.trim().toLowerCase(),found=all().filter(i=>(!st.low||isLow(i))&&(!q||[i.name,i.sn,i.pn,i.code,bins[i.loc]?.code,bins[i.loc]?addr(bins[i.loc]):'',locName(i.loc),i.ext].join(' ').toLowerCase().includes(q)));
+  const q=st.q.trim().toLowerCase(),found=all().filter(i=>(!st.low||isLow(i))&&(!q||[i.name,i.sn,i.pn,i.code,i.shelfNote,bins[i.loc]?.openShelf?bins[i.loc].code.replace('C','С').replace('P','П'):'',bins[i.loc]?.code,bins[i.loc]?addr(bins[i.loc]):'',locName(i.loc),i.ext].join(' ').toLowerCase().includes(q)));
   if(!found.length)return '<div class="empty">Ничего не найдено</div>';
   const totals=new Map();
-  for(const i of found){if(q&&String(i.pn||'').toLowerCase()===q){const u=i.unit||'шт';totals.set(u,(totals.get(u)||0)+Math.round(i.qty*1000))}}
+  for(const i of found){if(!checkLabel(i)&&q&&String(i.pn||'').toLowerCase()===q){const u=i.unit||'шт';totals.set(u,(totals.get(u)||0)+Math.round(i.qty*1000))}}
   const summary=totals.size?'<p class="note">Остаток по P/N '+esc(st.q.trim())+': '+[...totals].map(([u,n])=>esc(n/1000)+' '+esc(u)).join(' · ')+'</p>':'';
   return summary+found.slice(0,resultLimit).map(i=>card(i,true)).join('')+(found.length>resultLimit?'<button class="btn wide" data-more-results>Показать ещё · '+resultLimit+' из '+found.length+'</button>':'');
 }
 function list(){
-  return `<h1>Список</h1><p class="sub">Все пакеты на стеллаже</p>
+  return `<h1>Список</h1><p class="sub">Все стеллажи</p>
   <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><input id="lq" placeholder="Поиск по P/N или адресу" value="${esc(st.q)}" autocomplete="off"></div>
   <div class="tools"><label class="check"><input type="checkbox" id="lowOnly"${st.low?' checked':''}>Только на исходе</label><button class="btn" data-pick style="margin-left:auto">Выбрать</button><button class="btn pri" data-new="">+ Принять пакет</button></div>
   <div id="lres">${searchResults()}</div>${groupNorms()}`}
@@ -13261,8 +13349,8 @@ let preview=null;
 const labelDialog=$('#label-preview');
 function visibleLabels(){
   const q=gallery.query.trim().toLowerCase();
-  if(gallery.kind==='boxes')return everyBin().filter(b=>b.rack).sort((a,c)=>slotOf(a)-slotOf(c)).filter(b=>[b.code,addr(b),addrLong(b)].join(' ').toLowerCase().includes(q)).map(boxLabel);
-  return all().filter(i=>(!gallery.onlyNew||!i.printed)&&[i.name,i.sn,i.pn,i.code].join(' ').toLowerCase().includes(q)).map(bagL);
+  if(gallery.kind==='boxes')return everyBin().filter(b=>b.rack&&!b.openShelf).sort((a,c)=>slotOf(a)-slotOf(c)).filter(b=>[b.code,addr(b),addrLong(b)].join(' ').toLowerCase().includes(q)).map(boxLabel);
+  return all().filter(i=>(!gallery.onlyNew||(!i.printed&&!i.stockCheck))&&[i.name,i.sn,i.pn,i.code].join(' ').toLowerCase().includes(q)).map(bagL);
 }
 function queueCard(){const r=queueRows(),n=r.length;
   return `<div class="qcard"><div class="qhead"><div><b>${n}</b><span>${plural(n,'этикетка','этикетки','этикеток')} к печати</span></div><button class="btn pri" data-qprint ${n?'':'disabled'}>Собрать лист A4</button></div>${n?'<button class="btn wide q-all" data-qall>Уже наклеены — убрать все из очереди</button>':''}
@@ -13336,7 +13424,7 @@ document.addEventListener('click',async e=>{
   if(d.kind){gallery.kind=d.kind;gallery.query='';return render()}
   if(d.grp){const g=groupsOf(visibleLabels()).find(x=>x.key===d.grp);if(!g)return;if(!gallery.choosing){gallery.choosing=true;gallery.chosen.clear()}
     const on=g.rows.every(b=>gallery.chosen.has(b.qr));g.rows.forEach(b=>on?gallery.chosen.delete(b.qr):gallery.chosen.add(b.qr));return refreshGallery()}
-  if('qall' in d){if(!d.armed){t.dataset.armed='1';t.textContent='Точно? Нажми ещё раз — уберу '+queueRows().length;return}return operation(async()=>{for(const i of all().filter(x=>!x.printed)){const r=await commitStock(i.id,{type:'print'});st.items[i.id]=r.item||{...i,printed:true}}qbox.clear();await saveQ();render();toast('Очередь печати очищена')})}
+  if('qall' in d){if(!d.armed){t.dataset.armed='1';t.textContent='Точно? Нажми ещё раз — уберу '+queueRows().length;return}return operation(async()=>{for(const i of all().filter(x=>!x.printed&&!x.stockCheck)){const r=await commitStock(i.id,{type:'print'});st.items[i.id]=r.item||{...i,printed:true}}qbox.clear();await saveQ();render();toast('Очередь печати очищена')})}
   if('qprint' in d){const r=queueRows();return r.length?openPreview(r,0,true):toast('Очередь пуста')}
   if(d.qdel){if(d.qdel.startsWith('BAG-')){const i=all().find(x=>'BAG-'+x.code===d.qdel);if(i)return operation(async()=>{await commitStock(i.id,{type:'print'});i.printed=true;render()})}else{const b=everyBin().find(x=>x.code===d.qdel);if(b){qbox.delete(b.key);await saveQ()}}return render()}
   if(d.qbox){qbox.has(d.qbox)?qbox.delete(d.qbox):qbox.add(d.qbox);if(!await saveQ())return;toast(qbox.has(d.qbox)?'Этикетка лотка добавлена в очередь':'Убрано из очереди');return render()}
@@ -13347,7 +13435,7 @@ document.addEventListener('click',async e=>{
   if('selectVisible' in d){visibleLabels().forEach(b=>gallery.chosen.add(b.qr));return refreshGallery()}
   if(d.label){const rows=visibleLabels();if(!gallery.choosing)return openPreview(rows,rows.findIndex(b=>b.qr===d.label));
     if(gallery.chosen.has(d.label))gallery.chosen.delete(d.label);else gallery.chosen.add(d.label);return refreshGallery()}
-  if('compose' in d){const map=new Map([...all().map(bagL),...everyBin().filter(b=>b.rack).map(boxLabel)].map(b=>[b.qr,b]));
+  if('compose' in d){const map=new Map([...all().map(bagL),...everyBin().filter(b=>b.rack&&!b.openShelf).map(boxLabel)].map(b=>[b.qr,b]));
     const rows=[...gallery.chosen].map(q=>map.get(q)).filter(Boolean);if(rows.length)return openPreview(rows,0,true);return toast('Выбери этикетки')}
   if('closeLabel' in d)return labelDialog.close();
   if(d.step)return stepPreview(Number(d.step));
@@ -13448,7 +13536,10 @@ async function finishCount(){
 /* разбор кода */
 function handle(raw,fallbackSearch){const c=String(raw||'').trim();if(!c)return;
   const shelf=c.match(/^[СC](\d+)-[ПP](\d+)$/i);
-  if(shelf){if(!st.pending&&Number(shelf[1])!==1)return go('openShelfView',shelf[1]+':'+shelf[2]);if(st.pending)return toast('Нужен QR лотка');st.q='С'+shelf[1]+'-П'+shelf[2];return go('list')}
+  if(shelf){
+    const b=everyBin().find(b=>b.openShelf&&b.rack===+shelf[1]&&b.shelf===+shelf[2]);
+    if(b&&st.pending)return moveTo(st.pending,b.key);
+    if(!st.pending&&Number(shelf[1])!==1)return go('openShelfView',shelf[1]+':'+shelf[2]);if(st.pending)return toast('Нужен QR лотка');st.q='С'+shelf[1]+'-П'+shelf[2];return go('list')}
   const a=binByQR(c);
   if(a){vib();return st.pending?moveTo(st.pending,a.key):go('box',a.key)}
   if(/^[СC]\s*\d+\s*-?\s*[ПP]\s*\d+\s*-?\s*[ЛL]\s*\d+$/i.test(c))return toast('Нет лотка с таким адресом');
@@ -13472,7 +13563,7 @@ function pickBar(){let bar=$('#jt-pick');if(!pick){bar?.remove();return}
   const n=pick.size;bar.innerHTML=`<b>Выбрано ${n}</b><button type="button" class="btn" data-pick-all>Все</button><button type="button" class="btn pri" data-pick-go ${n?'':'disabled'}>Перенести</button><button type="button" class="btn" data-pick-off aria-label="Отменить выбор">✕</button>`}
 function pickSheet(ids){ids=ids||[...pick];const from=new Set(ids.map(id=>st.items[id]?.loc));
   const list=everyBin().filter(b=>b.rack).sort((a,c)=>a.rack-c.rack||c.shelf-a.shelf||slotOf(a)-slotOf(c));
-  const rows=[...new Set(list.map(b=>b.rack+'-'+b.shelf))].map(k=>{const [r,sh]=k.split('-').map(Number);return `<div class="pk-row"><b>С${r} П${sh}</b>${list.filter(b=>b.rack===r&&b.shelf===sh).map(b=>`<button type="button" class="btn" data-pick-to="${esc(b.key)}" ${from.size===1&&from.has(b.key)?'disabled':''}>Л${slotOf(b)}</button>`).join('')}</div>`}).join('');
+  const rows=[...new Set(list.map(b=>b.rack+'-'+b.shelf))].map(k=>{const [r,sh]=k.split('-').map(Number);return `<div class="pk-row"><b>С${r} П${sh}</b>${list.filter(b=>b.rack===r&&b.shelf===sh).map(b=>`<button type="button" class="btn" data-pick-to="${esc(b.key)}" ${from.size===1&&from.has(b.key)?'disabled':''}>${b.openShelf?'На полку':'Л'+slotOf(b)}</button>`).join('')}</div>`}).join('');
   const d=document.createElement('div');d.className='jt-done';d.innerHTML=`<div class="jd-card pk-card"><h2>Куда перенести ${ids.length} ${plural(ids.length,'пакет','пакета','пакетов')}?</h2><p class="note">Выбери лоток или <button type="button" class="linkbtn" data-pick-scan>вернись к сканеру</button></p><div class="pk-grid">${rows}</div><button type="button" class="btn wide" data-pick-close>Отмена</button></div>`;
   d.addEventListener('click',e=>{const t=e.target.closest('button');if(!t&&e.target!==d)return;if(e.target===d||t?.dataset.pickClose!==undefined){d.remove();return}
     if(t.dataset.pickTo){d.remove();moveMany(ids,t.dataset.pickTo);return}
@@ -13926,7 +14017,7 @@ setInterval(()=>updatePC(),10000);
 
 async function workbook(start='',end=''){
   writable();if(!ruleReady)throw Error('Ожидание норм закупки из общей базы');
-  const rows=all().map(i=>({'Код':i.code,'P/N / ГОСТ':i.pn,'S/N':i.sn||'','Наименование':i.name,'Стеллаж':bins[i.loc]?.rack||'', 'Полка':bins[i.loc]?.shelf||'','Лоток':bins[i.loc]?slotOf(bins[i.loc]):'','Место':locName(i.loc),'Кол-во':Number(i.qty),'Ед.':i.unit,'Минимум':Number(i.min)||'','Статус':isLow(i)?'Заказать':'','Заводской код':i.ext||'','Обновлено':i.updated?fmtT(i.updated):''}));
+  const rows=all().map(i=>({'Код':i.code,'P/N / ГОСТ':i.pn,'S/N':i.sn||'','Наименование':i.name,'Стеллаж':bins[i.loc]?.rack||'', 'Полка':bins[i.loc]?.shelf||'','Лоток':bins[i.loc]&&!bins[i.loc].openShelf?slotOf(bins[i.loc]):'','Место':locName(i.loc),'Кол-во':checkLabel(i)?'':Number(i.qty),'Ед.':i.unit,'Минимум':Number(i.min)||'','Статус':checkLabel(i)||(isLow(i)?'Заказать':''),'Примечание':i.shelfNote||'','Заводской код':i.ext||'','Обновлено':i.updated?fmtT(i.updated):''}));
 
   if(start&&end&&start>end)throw Error('Проверь период');
   const history=await fullHistory();
@@ -13939,10 +14030,10 @@ async function workbook(start='',end=''){
   }
   const summary=inventorySummary().map(r=>({'P/N':r.pn,'Наименование':r.name,'Ед.':r.unit,'Остаток':r.qty,'Пакетов':r.count,'Минимум':r.min??'','Цель':r.target??'','К закупке':r.order}));
   const n=new Map();for(const i of all())n.set(i.loc,(n.get(i.loc)||0)+1);
-  const boxes=everyBin().map(b=>({'QR лотка':b.rack?b.code:'','Стеллаж':b.rack||'','Полка':b.shelf||'','Адрес':addrLong(b),'Пакетов':n.get(b.key)||0}));
+  const boxes=everyBin().filter(b=>!b.openShelf).map(b=>({'QR лотка':b.rack?b.code:'','Стеллаж':b.rack||'','Полка':b.shelf||'','Адрес':addrLong(b),'Пакетов':n.get(b.key)||0}));
   const summaryKeys=['P/N','Наименование','Ед.','Остаток','Пакетов','Минимум','Цель','К закупке'];
   sheet('Сводка по PN',summary,summaryKeys);
-  sheet('Пакеты',rows,['Код','P/N / ГОСТ','S/N','Наименование','Стеллаж','Полка','Лоток','Место','Кол-во','Ед.','Минимум','Статус','Заводской код','Обновлено']);
+  sheet('Пакеты',rows,['Код','P/N / ГОСТ','S/N','Наименование','Стеллаж','Полка','Лоток','Место','Кол-во','Ед.','Минимум','Статус','Примечание','Заводской код','Обновлено']);
   sheet('Лотки',boxes,['QR лотка','Стеллаж','Полка','Адрес','Пакетов']);
   sheet('Журнал',lg,['Дата','Действие','Код','Наименование','Место','ID выдачи','Получатель','Назначение','Подробно']);
   sheet('К закупке',summary.filter(r=>r['К закупке']>0),summaryKeys);
@@ -14049,5 +14140,33 @@ body:has(#jt-pick) #app{padding-bottom:84px}
 .lg2-exp .box.jt-data{border:0;padding:0 0 16px;margin:0;background:none}
 .lg2-exp .box.jt-data h3{display:none}
 .auth-only .bnav,.auth-only .top button{display:none}.auth-only #app{max-width:420px;padding-top:10vh}
-</style><style id="jt-technical-nav">.bnav svg.jt-mobile-nav-icon{display:none!important}@media(max-width:979px){nav.bnav .wrap>button>svg.jt-desktop-nav-icon,nav.bnav .wrap>button[data-open-scanner]{display:none!important}nav.bnav .wrap>button>svg.jt-mobile-nav-icon{display:block!important}nav.bnav .wrap>button{min-height:64px!important;justify-content:center!important;padding:4px 0 8px!important;gap:4px!important}nav.bnav button.on::after{bottom:3px}body{padding-bottom:calc(78px + env(safe-area-inset-bottom))!important}}</style><style id="jt-tasks-v2">.task-edit{display:block;margin:12px auto 0;min-height:36px}.task-del{min-height:44px;color:var(--bad)!important}.jt-task-refresh.spin svg{animation:jt-spin .6s linear}@keyframes jt-spin{to{transform:rotate(360deg)}}.task-card.jt-request-card{padding:16px}.task-top{display:grid;grid-template-columns:minmax(0,1fr) 58px;gap:12px;align-items:center}.task-card h3{margin:0;font-size:17px;line-height:1.3}.task-card p{margin:0}.task-card .task-meta{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:13px;color:var(--mute)}.task-meta .late{color:var(--bad);font-weight:700}.task-meta .high{color:var(--warn);font-weight:700}.task-card .task-text{margin-top:12px;white-space:pre-wrap}.task-card .task-from{margin-top:12px;font-size:13px;color:var(--mute)}.task-members{margin-top:10px;border-top:1px solid var(--line2)}.task-card .task-member{align-items:center;padding:9px 0;border-bottom:1px solid var(--line2);font-size:15px}.task-member small{flex:none;color:var(--mute)}.task-member small.ts-working{color:var(--acc)}.task-member small.ts-done{color:var(--ok)}.task-set{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}.task-set button{min-height:46px;padding:0 4px;border:1px solid var(--line);border-radius:10px;background:none;color:var(--ink);font:700 14px Manrope,system-ui,sans-serif}.task-set button.on{background:rgba(142,197,245,.14);border-color:var(--acc)}.task-set button.ts-done.on{background:rgba(63,211,145,.14);border-color:var(--ok);color:var(--ok)}.task-set button:disabled{opacity:.5}.task-create .task-people{border:0;padding:0;margin:0;min-width:0}.task-people legend{padding:0;margin-bottom:6px}.task-create .task-people label{display:grid;grid-template-columns:24px minmax(0,1fr);gap:12px;align-items:center;min-height:52px;padding:8px 2px;border-bottom:1px solid var(--line2);text-align:left;cursor:pointer}.task-create .task-people input{width:22px;height:22px;min-height:0;margin:0;padding:0;accent-color:var(--pri)}.task-people b,.task-people small{display:block}.task-people b{font-size:15px}.task-people small{color:var(--mute);font-size:13px}</style><style id="jt-context-scanner">@media(max-width:979px){body.jt-warehouse-context nav.bnav .wrap>button[data-open-scanner]{display:flex!important;order:3}nav.bnav .crm-overview{order:1}nav.bnav .crm-kits{order:2}nav.bnav .crm-tasks{order:4}nav.bnav .wrap>button[data-nav=home]{order:5}body.jt-warehouse-context nav.bnav button[data-open-scanner]>svg.jt-mobile-nav-icon{width:32px!important;height:32px!important;padding:0!important;border:0!important;border-radius:0!important;background:none!important}body.jt-warehouse-context nav.bnav button[data-open-scanner]{color:var(--ink)}}</style><style id="jt-kits-tidy">#user-edit textarea{display:block;width:100%;background:rgba(255,255,255,.03);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:12px 16px;font:inherit;font-size:16px}#user-edit .btn{margin-top:14px}h1+.btn.wide+.btn.wide{margin-top:8px}.jt-request-card .row2>:last-child:nth-child(odd){grid-column:1/-1}.mobile-list-label{display:none}@media(min-width:980px){.bnav [data-nav=labels] .nb{position:static;margin-left:auto}}.jt-kit-create{margin-top:14px}h1+.btn.wide{margin-top:14px}.kit-searchrow{margin-top:14px}.nd-stats .stat{display:block;text-align:center;padding:10px 4px}.nd-stats .stat b{display:block}.nd-stats .stat span{font-size:12px;white-space:nowrap}.kit-line .kit-need{margin-top:4px}.pick-person{width:min(440px,calc(100% - 24px));max-height:80dvh;overflow:auto;background:var(--bg);color:var(--ink);padding:18px}.pick-person::backdrop{background:#0009}.pick-person h2{margin:0 0 8px}.pick-person>[data-ix]{display:flex;width:100%;align-items:center;justify-content:space-between;gap:12px;min-height:56px;padding:8px 2px;border:0;border-bottom:1px solid var(--line2);background:none;color:var(--ink);text-align:left}.pick-person b,.pick-person small{display:block}.pick-person b{font-size:16px}.pick-person small{color:var(--mute);font-size:13px}.pick-person em{font-style:normal;font-size:13px;color:var(--acc)}.pick-person>.btn{margin-top:16px}</style><style id="jt-fixed-nav-slots">nav.bnav .wrap>button.jt-context-search{display:none!important}@media(max-width:979px){body:not(.jt-warehouse-context) nav.bnav .wrap>button.jt-context-search{display:flex!important;order:3}nav.bnav .wrap>button.jt-context-search svg{width:32px!important;height:32px!important}nav.bnav .wrap>button{flex:1 1 0;min-width:0}body.jt-warehouse-context nav.bnav .wrap>button[data-nav=home]{color:var(--acc)}}</style><style id="jt-overview-art">body[data-workspace="overview"] .workspace-list{display:flex;flex-direction:column;gap:0}body[data-workspace="overview"] .workspace-entry{display:grid!important;grid-template-columns:minmax(0,1fr) 76px 16px;align-items:center;gap:16px;text-align:left;background:transparent!important;border:0!important;border-bottom:1px solid var(--line,#42474d)!important;border-radius:0!important;min-height:100px;padding:12px 8px;box-shadow:none!important}body[data-workspace="overview"] .jt-entry-copy{display:flex;flex-direction:column;gap:7px;min-width:0}body[data-workspace="overview"] .jt-entry-art{width:76px;height:74px;color:inherit}body[data-workspace="overview"] .jt-entry-arrow{width:16px;height:24px;color:inherit}@media(min-width:980px){body[data-workspace="overview"] .workspace-entry{grid-template-columns:minmax(0,1fr) 96px 20px;min-height:120px}body[data-workspace="overview"] .jt-entry-art{width:96px;height:92px}}</style><style id="jt-kit-tabs-design">.jt-kit-tabs{display:flex;margin:14px 0;border-bottom:1px solid var(--line,#444)}.jt-kit-tabs button{flex:1;background:none;border:0;border-bottom:3px solid transparent;color:inherit;padding:12px 4px;opacity:.65;font-weight:600}.jt-kit-tabs button.on{opacity:1;border-bottom-color:currentColor}.jt-kit-tabs span{display:inline-block;background:rgba(128,128,128,.2);border-radius:20px;padding:2px 7px;margin-left:4px}.jt-kit-create summary{list-style:none;display:flex;justify-content:center;align-items:center;gap:8px}.jt-kit-create summary::-webkit-details-marker{display:none}.jt-kit-create summary svg{width:22px;height:22px}.jt-kit-group{border:1px solid var(--line,#555);border-radius:14px;margin:12px 0;overflow:hidden}.jt-kit-group>.kit-card{border:0!important;margin:0!important;background:transparent!important;width:100%}.jt-kit-group>.box{border:0!important;border-top:1px solid var(--line,#555)!important;border-radius:0!important;margin:0!important;background:transparent!important}.jt-kit-progress{display:flex;align-items:center;gap:8px;padding:0 16px 12px}.jt-kit-progress progress{flex:1;min-width:0;height:8px;accent-color:currentColor}</style><style id="jt-task-clean">.jt-task-head{display:flex;align-items:center;justify-content:space-between}.jt-task-refresh{width:42px;height:42px;padding:8px}.jt-task-refresh svg{width:24px;height:24px}.task-tabs{display:flex!important;gap:0!important;border-bottom:1px solid var(--line,#444);margin:12px 0!important}.task-tabs .btn{flex:1;min-width:0;padding:12px 3px!important;border:0!important;border-radius:0!important;background:transparent!important;color:inherit!important;opacity:.65;border-bottom:3px solid transparent!important}.task-tabs .btn.pri{opacity:1;border-bottom-color:currentColor!important}.jt-task-empty{display:flex;flex-direction:column;align-items:center;gap:12px;padding:48px 12px;color:inherit;opacity:.7}.jt-task-empty svg{width:54px;height:54px}</style><style id="jt-kit-ring-design">.jt-kit-group{border:1px solid rgba(145,150,158,.55);border-radius:14px;background:transparent}.jt-kit-main{display:flex;align-items:center;gap:12px;width:100%;padding:16px;text-align:left;background:transparent;border:0;color:inherit;font:inherit}.jt-kit-copy{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px}.jt-kit-copy>b{font-size:16px;line-height:1.3;overflow-wrap:anywhere}.jt-kit-copy>small{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:12px}.jt-kit-copy .kit-st{background:none!important;padding:0!important;border:0!important;font-weight:600}.jt-kit-count{border-left:1px solid rgba(145,150,158,.5);padding-left:7px;opacity:.8}.jt-kit-ring{width:72px;height:72px;flex:0 0 72px;position:relative;display:grid;place-items:center}.jt-kit-ring svg{position:absolute;inset:0;width:100%;height:100%}.jt-kit-ring b{font-size:18px}.jt-kit-group>.box{padding:12px 14px!important}.jt-kit-group>.box .note{margin:0 0 10px}.jt-kit-group>.box .row2{gap:8px}.jt-kit-group>.box .btn{background:transparent!important}</style><style>.jt-kit-closed{width:52px;height:52px;flex-basis:52px;opacity:.65}</style></body>
+</style><style id="jt-technical-nav">.bnav svg.jt-mobile-nav-icon{display:none!important}@media(max-width:979px){nav.bnav .wrap>button>svg.jt-desktop-nav-icon,nav.bnav .wrap>button[data-open-scanner]{display:none!important}nav.bnav .wrap>button>svg.jt-mobile-nav-icon{display:block!important}nav.bnav .wrap>button{min-height:64px!important;justify-content:center!important;padding:4px 0 8px!important;gap:4px!important}nav.bnav button.on::after{bottom:3px}body{padding-bottom:calc(78px + env(safe-area-inset-bottom))!important}}</style><style id="jt-tasks-v2">.task-edit{display:block;margin:12px auto 0;min-height:36px}.task-del{min-height:44px;color:var(--bad)!important}.jt-task-refresh.spin svg{animation:jt-spin .6s linear}@keyframes jt-spin{to{transform:rotate(360deg)}}.task-card.jt-request-card{padding:16px}.task-top{display:grid;grid-template-columns:minmax(0,1fr) 58px;gap:12px;align-items:center}.task-card h3{margin:0;font-size:17px;line-height:1.3}.task-card p{margin:0}.task-card .task-meta{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:13px;color:var(--mute)}.task-meta .late{color:var(--bad);font-weight:700}.task-meta .high{color:var(--warn);font-weight:700}.task-card .task-text{margin-top:12px;white-space:pre-wrap}.task-card .task-from{margin-top:12px;font-size:13px;color:var(--mute)}.task-members{margin-top:10px;border-top:1px solid var(--line2)}.task-card .task-member{align-items:center;padding:9px 0;border-bottom:1px solid var(--line2);font-size:15px}.task-member small{flex:none;color:var(--mute)}.task-member small.ts-working{color:var(--acc)}.task-member small.ts-done{color:var(--ok)}.task-set{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}.task-set button{min-height:46px;padding:0 4px;border:1px solid var(--line);border-radius:10px;background:none;color:var(--ink);font:700 14px Manrope,system-ui,sans-serif}.task-set button.on{background:rgba(142,197,245,.14);border-color:var(--acc)}.task-set button.ts-done.on{background:rgba(63,211,145,.14);border-color:var(--ok);color:var(--ok)}.task-set button:disabled{opacity:.5}.task-create .task-people{border:0;padding:0;margin:0;min-width:0}.task-people legend{padding:0;margin-bottom:6px}.task-create .task-people label{display:grid;grid-template-columns:24px minmax(0,1fr);gap:12px;align-items:center;min-height:52px;padding:8px 2px;border-bottom:1px solid var(--line2);text-align:left;cursor:pointer}.task-create .task-people input{width:22px;height:22px;min-height:0;margin:0;padding:0;accent-color:var(--pri)}.task-people b,.task-people small{display:block}.task-people b{font-size:15px}.task-people small{color:var(--mute);font-size:13px}</style><style id="jt-context-scanner">@media(max-width:979px){body.jt-warehouse-context nav.bnav .wrap>button[data-open-scanner]{display:flex!important;order:3}nav.bnav .crm-overview{order:1}nav.bnav .crm-kits{order:2}nav.bnav .crm-tasks{order:4}nav.bnav .wrap>button[data-nav=home]{order:5}body.jt-warehouse-context nav.bnav button[data-open-scanner]>svg.jt-mobile-nav-icon{width:32px!important;height:32px!important;padding:0!important;border:0!important;border-radius:0!important;background:none!important}body.jt-warehouse-context nav.bnav button[data-open-scanner]{color:var(--ink)}}</style><style id="jt-kits-tidy">#user-edit textarea{display:block;width:100%;background:rgba(255,255,255,.03);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:12px 16px;font:inherit;font-size:16px}#user-edit .btn{margin-top:14px}h1+.btn.wide+.btn.wide{margin-top:8px}.jt-request-card .row2>:last-child:nth-child(odd){grid-column:1/-1}.mobile-list-label{display:none}@media(min-width:980px){.bnav [data-nav=labels] .nb{position:static;margin-left:auto}}.jt-kit-create{margin-top:14px}h1+.btn.wide{margin-top:14px}.kit-searchrow{margin-top:14px}.nd-stats .stat{display:block;text-align:center;padding:10px 4px}.nd-stats .stat b{display:block}.nd-stats .stat span{font-size:12px;white-space:nowrap}.kit-line .kit-need{margin-top:4px}.pick-person{width:min(440px,calc(100% - 24px));max-height:80dvh;overflow:auto;background:var(--bg);color:var(--ink);padding:18px}.pick-person::backdrop{background:#0009}.pick-person h2{margin:0 0 8px}.pick-person>[data-ix]{display:flex;width:100%;align-items:center;justify-content:space-between;gap:12px;min-height:56px;padding:8px 2px;border:0;border-bottom:1px solid var(--line2);background:none;color:var(--ink);text-align:left}.pick-person b,.pick-person small{display:block}.pick-person b{font-size:16px}.pick-person small{color:var(--mute);font-size:13px}.pick-person em{font-style:normal;font-size:13px;color:var(--acc)}.pick-person>.btn{margin-top:16px}</style><style id="jt-fixed-nav-slots">nav.bnav .wrap>button.jt-context-search{display:none!important}@media(max-width:979px){body:not(.jt-warehouse-context) nav.bnav .wrap>button.jt-context-search{display:flex!important;order:3}nav.bnav .wrap>button.jt-context-search svg{width:32px!important;height:32px!important}nav.bnav .wrap>button{flex:1 1 0;min-width:0}body.jt-warehouse-context nav.bnav .wrap>button[data-nav=home]{color:var(--acc)}}</style><style id="jt-overview-art">body[data-workspace="overview"] .workspace-list{display:flex;flex-direction:column;gap:0}body[data-workspace="overview"] .workspace-entry{display:grid!important;grid-template-columns:minmax(0,1fr) 76px 16px;align-items:center;gap:16px;text-align:left;background:transparent!important;border:0!important;border-bottom:1px solid var(--line,#42474d)!important;border-radius:0!important;min-height:100px;padding:12px 8px;box-shadow:none!important}body[data-workspace="overview"] .jt-entry-copy{display:flex;flex-direction:column;gap:7px;min-width:0}body[data-workspace="overview"] .jt-entry-art{width:76px;height:74px;color:inherit}body[data-workspace="overview"] .jt-entry-arrow{width:16px;height:24px;color:inherit}@media(min-width:980px){body[data-workspace="overview"] .workspace-entry{grid-template-columns:minmax(0,1fr) 96px 20px;min-height:120px}body[data-workspace="overview"] .jt-entry-art{width:96px;height:92px}}</style><style id="jt-kit-tabs-design">.jt-kit-tabs{display:flex;margin:14px 0;border-bottom:1px solid var(--line,#444)}.jt-kit-tabs button{flex:1;background:none;border:0;border-bottom:3px solid transparent;color:inherit;padding:12px 4px;opacity:.65;font-weight:600}.jt-kit-tabs button.on{opacity:1;border-bottom-color:currentColor}.jt-kit-tabs span{display:inline-block;background:rgba(128,128,128,.2);border-radius:20px;padding:2px 7px;margin-left:4px}.jt-kit-create summary{list-style:none;display:flex;justify-content:center;align-items:center;gap:8px}.jt-kit-create summary::-webkit-details-marker{display:none}.jt-kit-create summary svg{width:22px;height:22px}.jt-kit-group{border:1px solid var(--line,#555);border-radius:14px;margin:12px 0;overflow:hidden}.jt-kit-group>.kit-card{border:0!important;margin:0!important;background:transparent!important;width:100%}.jt-kit-group>.box{border:0!important;border-top:1px solid var(--line,#555)!important;border-radius:0!important;margin:0!important;background:transparent!important}.jt-kit-progress{display:flex;align-items:center;gap:8px;padding:0 16px 12px}.jt-kit-progress progress{flex:1;min-width:0;height:8px;accent-color:currentColor}</style><style id="jt-task-clean">.jt-task-head{display:flex;align-items:center;justify-content:space-between}.jt-task-refresh{width:42px;height:42px;padding:8px}.jt-task-refresh svg{width:24px;height:24px}.task-tabs{display:flex!important;gap:0!important;border-bottom:1px solid var(--line,#444);margin:12px 0!important}.task-tabs .btn{flex:1;min-width:0;padding:12px 3px!important;border:0!important;border-radius:0!important;background:transparent!important;color:inherit!important;opacity:.65;border-bottom:3px solid transparent!important}.task-tabs .btn.pri{opacity:1;border-bottom-color:currentColor!important}.jt-task-empty{display:flex;flex-direction:column;align-items:center;gap:12px;padding:48px 12px;color:inherit;opacity:.7}.jt-task-empty svg{width:54px;height:54px}</style><style id="jt-kit-ring-design">.jt-kit-group{border:1px solid rgba(145,150,158,.55);border-radius:14px;background:transparent}.jt-kit-main{display:flex;align-items:center;gap:12px;width:100%;padding:16px;text-align:left;background:transparent;border:0;color:inherit;font:inherit}.jt-kit-copy{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px}.jt-kit-copy>b{font-size:16px;line-height:1.3;overflow-wrap:anywhere}.jt-kit-copy>small{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:12px}.jt-kit-copy .kit-st{background:none!important;padding:0!important;border:0!important;font-weight:600}.jt-kit-count{border-left:1px solid rgba(145,150,158,.5);padding-left:7px;opacity:.8}.jt-kit-ring{width:72px;height:72px;flex:0 0 72px;position:relative;display:grid;place-items:center}.jt-kit-ring svg{position:absolute;inset:0;width:100%;height:100%}.jt-kit-ring b{font-size:18px}.jt-kit-group>.box{padding:12px 14px!important}.jt-kit-group>.box .note{margin:0 0 10px}.jt-kit-group>.box .row2{gap:8px}.jt-kit-group>.box .btn{background:transparent!important}</style><style>.jt-kit-closed{width:52px;height:52px;flex-basis:52px;opacity:.65}</style><style id="rack-navigation">
+.jt-rack-deck{touch-action:pan-y pinch-zoom;min-width:0}
+.jt-rack-switch,.jt-rack-steps{display:flex;align-items:center;justify-content:center;gap:8px}
+.jt-rack-switch{margin-bottom:12px}
+.jt-rack-current{display:grid;flex:1;gap:3px;text-align:center}
+.jt-rack-current strong{font-size:20px;font-weight:750}
+.jt-rack-current small{font-size:12px;color:var(--mute)}
+.jt-rack-switch button,.jt-rack-steps button{display:grid;place-items:center;color:var(--ink);font:inherit;font-weight:700;border:1px solid var(--line2);border-radius:12px;background:transparent;width:44px;height:44px;flex:none;cursor:pointer;padding:0}
+.jt-rack-switch button svg{width:21px;height:21px}
+.jt-rack-switch button:disabled{opacity:.32;cursor:default}
+.jt-rack-pages{overflow:hidden}
+.jt-rack-pages>[hidden]{display:none!important}
+.jt-rack-steps{margin-top:12px;flex-wrap:wrap}
+.jt-rack-steps button[aria-current=true]{color:var(--acc);border-color:var(--acc);background:rgba(142,197,245,.12)}
+.jt-rack-pages .jt-open-shelf{min-height:62px;gap:10px}
+.jt-open-shelf.hl{outline:2px solid var(--acc);outline-offset:-3px}
+.jt-remark{border-left:3px solid var(--acc);padding:3px 10px;margin-bottom:16px;overflow-wrap:anywhere}
+.jt-verify{color:#f5c471;font-size:13px;font-weight:600}
+.card .q.jt-verify{max-width:92px;white-space:normal;line-height:1.25}
+.stock-panel .jt-verify{text-align:center;font-size:18px;margin:18px 0}
+@media(max-width:380px){.jt-rack-current strong{font-size:17px}.jt-rack-current small{font-size:11px}.jt-rack-switch{gap:3px}.card .q.jt-verify{max-width:72px;font-size:12px}}
+.warehouse-links [data-nav=labels]{position:relative}
+.warehouse-links [data-nav=labels] .nb{top:-8px;left:auto;right:-3px}
+.jt-rack-deck .jt-rack-steps button[aria-current=true]{font-weight:800}
+.jt-rack-deck .jt-rack-current{min-width:0}
+.jt-rack-deck .jt-rack-pages [data-rack-page] .jt-open-shelves{margin:0}
+body[data-workspace=openShelfView] #app>.sub{margin-bottom:14px}
+body[data-workspace=openShelfView] #app .card small{line-height:1.45}
+</style></body>
 </html>
