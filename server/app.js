@@ -158,6 +158,32 @@ app.post('/api/telegram/link',(req,res)=>{
   db.prepare('INSERT OR REPLACE INTO links VALUES(?,?,?)').run(hash(code),req.user.id,Date.now()+600000);
   res.json({url:'https://t.me/'+encodeURIComponent(process.env.BOT_NAME)+'?start='+code});
 });
+// One-time reversible cancellation. Only a unique active request from the
+// original journal can match. No changes to item, issue or return records.
+function archiveRequestedKit(){
+  const read=(col,id)=>JSON.parse(db.prepare('SELECT data FROM docs WHERE col=? AND id=?').pluck().get(col,id)||'null');
+  const marker='migration-archive-request-v1';
+  if(read('meta',marker))return 'applied';
+  const docs=col=>db.prepare('SELECT id,data FROM docs WHERE col=? AND data IS NOT NULL').all(col).map(r=>({...JSON.parse(r.data),id:r.id}));
+  const log=docs('log'),closed=new Set(log.filter(e=>e.act==='kit').map(e=>e.kitId));
+  const active=docs('kits').filter(k=>k.status!=='closed'&&!closed.has(k.id));
+  const key=k=>hash(JSON.stringify([k.id,String(k.name).normalize('NFC').trim()]));
+  const matches=active.filter(k=>key(k)==='24a45a8d4fd0b27026907ad4ce9a27d6ac0a05535e8fd18a9a0f99a15c9b845e');
+  if(matches.length!==1)return 'unmatched';
+  const k=matches[0];
+  const actor={login:'deployment',full_name:'Отмена по запросу владельца',position:'Склад'};
+  const t=new Date().toISOString();
+  const writes=[{col:'meta',id:marker,data:{t}}];
+  if(!k.cancelled)writes.push({col:'kits',id:k.id,data:{...k,cancelled:true,version:(k.version||0)+1}});
+  transact({writes},actor);
+  const after=read('kits',k.id);
+  if(!after?.cancelled||after.status!==k.status||JSON.stringify(after.lines)!==JSON.stringify(k.lines))throw Error('Verification failed');
+  return 'applied';
+}
+let archiveState='failed';
+try{archiveState=db.transaction(archiveRequestedKit).immediate()}catch{console.warn('Request cancellation rolled back')}
+app.get('/',(req,res,next)=>{res.set('X-JT-Migration',archiveState);next()});
+
 const html=fs.readFileSync(path.join(root,'index.html'),'utf8').replace('/*JT_CATALOG*/{}',()=>JSON.stringify(catalog.index)).replace('<head>','<head><meta name="jt-server" content="1">').replace('<body>','<body class="auth-only">');
 app.get('/favicon.ico',(req,res)=>res.status(204).end());
 app.get(['/','/index.html'],(req,res)=>res.type('html').send(html));
