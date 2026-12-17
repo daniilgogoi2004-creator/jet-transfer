@@ -27,6 +27,23 @@ function password(p){
 }
 app.disable('x-powered-by');
 app.set('trust proxy','loopback');
+// One release only. The deployment client signs an exact, digest-pinned artifact.
+// Neither user sessions nor the general warehouse API are part of this operation.
+// This receiver has no read, replace, or delete operation. Remove after delivery.
+const importShelves=require('./shelf-import');
+const releaseKey=crypto.createPublicKey("-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAruXZ3lPLV9TOhJJXugurpfskpmUS6SC2pfx7XQXO0bE=\n-----END PUBLIC KEY-----\n");
+app.post('/deploy/shelf-receipt',express.json({limit:'48kb',inflate:false}),(req,res)=>{
+  res.set('Cache-Control','no-store');
+  const {artifact,signature}=req.body||{};
+  if(Date.now()>1797497129602)return res.sendStatus(410);
+  if(typeof artifact!=='string'||typeof signature!=='string'||signature.length!==88)return res.sendStatus(401);
+  const bytes=Buffer.from(artifact,'base64');
+  if(hash(bytes)!=='bf7f5d831c82ecfb8a1ca40c306c39502e51cf94626647a066a506ee31240b2b'||
+     !crypto.verify(null,bytes,releaseKey,Buffer.from(signature,'base64')))return res.sendStatus(401);
+  const receipt=importShelves.immediate(JSON.parse(bytes.toString('utf8')),{login:'deployment',full_name:'Импорт описи',position:'Склад'});
+  if(!receipt.repeated)for(const send of waiting)send();
+  res.json(receipt);
+});
 app.use('/api',(req,res,next)=>{
   res.set('Cache-Control','no-store');
   if(req.method!=='GET' && (!req.is('application/json')||req.get('sec-fetch-site')==='cross-site')) return res.sendStatus(403);
