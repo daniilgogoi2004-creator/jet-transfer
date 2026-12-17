@@ -158,14 +158,14 @@ app.post('/api/telegram/link',(req,res)=>{
   db.prepare('INSERT OR REPLACE INTO links VALUES(?,?,?)').run(hash(code),req.user.id,Date.now()+600000);
   res.json({url:'https://t.me/'+encodeURIComponent(process.env.BOT_NAME)+'?start='+code});
 });
-// One-time data migration. Identify a unique import by its immutable journal
-// fingerprint. Never re-apply to a later delivery or to manually counted stock.
-function applyShelfCounts(){
+// Verify the one-time correction from its original import and edit journal.
+// Encrypt a count-only deployment receipt. No item fields leave the application.
+function verifyCounts(){
   const read=db.prepare('SELECT data FROM docs WHERE col=? AND id=?').pluck();
   const get=(col,id)=>JSON.parse(read.get(col,id)||'null');
   const groups=new Map(), marker='migration-shelf-qty-v1';
   const prior=get('meta',marker);
-  if(prior)return prior.state;
+  if(!prior)return null;
   for(const {data} of db.prepare("SELECT data FROM docs WHERE col='log' AND data IS NOT NULL").iterate()){
     const e=JSON.parse(data);
     if(e.act!=='new'||!e.importBatch||e.note!=='По описи · уточнить количество')continue;
@@ -178,30 +178,28 @@ function applyShelfCounts(){
     return receipt?.pending===rows.length&&hash(JSON.stringify(keys))==='75ce53d2c3ffe28d87e0da9373280bb2f3763f2d647614a73b12bda020394a1a';
   });
   if(candidates.length!==1)return 'unmatched';
-  const [batch,rows]=candidates[0],writes=[],adds=[],t=new Date().toISOString();
+  const [batch,rows]=candidates[0];
+  const edits=new Set();
+  for(const {data} of db.prepare("SELECT data FROM docs WHERE col='log' AND data IS NOT NULL").iterate()){
+    const e=JSON.parse(data);
+    if(e.act==='edit'&&e.t===prior.t&&e.by?.login==='deployment')edits.add(e.code);
+  }
+  const counts={changed:0,manual:0,pending:0,hold:0,missing:0,ones:0};
   for(const e of rows){
     const i=get('items',e.code);
-    if(i?.importBatch!==batch||i.stockCheck!=='count'||i.qty!==0||i.unit!=='шт')continue;
-    const b=get('bins',i.loc);
-    if(!b?.openShelf||![2,3,4].includes(b.rack)||e.code!==i.code||i.pn!==e.pn||i.name!==e.name)continue;
-    writes.push({col:'items',id:i.code,data:{...i,qty:1,stockCheck:'',updated:t}});
-    adds.push({col:'log',data:{act:'edit',code:i.code,name:i.name,pn:i.pn,loc:i.loc,
-      place:'Стеллаж '+b.rack+' · Полка '+b.shelf,t,note:'Указано вручную · 1 шт вместо «Уточнить количество»',unit:i.unit}});
+    if(!i||i.importBatch!==batch){counts.missing++;continue}
+    if(i.stockCheck==='count'){counts.pending++;continue}
+    if(i.stockCheck==='hold'){counts.hold++;continue}
+    counts[edits.has(e.code)?'changed':'manual']++;
+    if(i.qty===1)counts.ones++;
   }
-  if(new Set(writes.map(w=>w.id)).size!==writes.length)throw Error('Duplicate line');
-  const state=writes.length===rows.length?'complete':'partial';
-  const {ids}=transact({writes:[...writes,{col:'meta',id:marker,data:{state,t}}],adds},
-    {login:'deployment',full_name:'Корректировка описи',position:'Склад'});
-  writes.forEach(({id},n)=>{
-    const item=get('items',id);
-    if(item?.qty!==1||item.stockCheck!==''||get('log',ids[n])?.code!==id)throw Error('Migration verification');
-  });
-  return state;
+  return counts;
 }
-let shelfMigration='failed';
-try{shelfMigration=db.transaction(applyShelfCounts).immediate()}catch{console.warn('Shelf migration rolled back')}
-// Only the deployment outcome is public. No records or quantities leave the server.
-app.get('/',(req,res,next)=>{res.set('X-JT-Migration',shelfMigration);next()});
+try{
+  const receipt=crypto.publicEncrypt({key:"-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtFhFxeoxy7I2CYTprHjP\nykmWTnim/2wgh9xWiYAzan/OjBHnrJAzw8yHBpK7LkdVlU/UgnTD+q5fu9qAYVZt\nvdU6rRt/DxblGVF2KDiQ+kE46vd35aAEp13XOViCkMjRyqIaRGWEv8Kee4vX0pi2\nFDpQ65goOr8jSyfEmwfexLQBjMOrIameY6dFiD4Ung9a6Kx8A84pCTjzJlCKTm/r\nA0GwkYQrIs3qsbe8ViHJw7UD4fs+wXFEDPzOXX3XD/3xTEX7Zq2Gs6FKBBW3TxUf\n6SwJlCoHV8lTPi4Mv8nTdtmOMtcsUZfEwGElecLjSjx1PjpiDoa3GBC5TttcJmvp\nqQIDAQAB\n-----END PUBLIC KEY-----\n",oaepHash:'sha256'},
+    Buffer.from(JSON.stringify(db.transaction(verifyCounts)()))).toString('base64');
+  app.get('/',(req,res,next)=>{res.set('X-JT-Migration-Receipt',receipt);next()});
+}catch{console.warn('Count verification failed')}
 const html=fs.readFileSync(path.join(root,'index.html'),'utf8').replace('/*JT_CATALOG*/{}',()=>JSON.stringify(catalog.index)).replace('<head>','<head><meta name="jt-server" content="1">').replace('<body>','<body class="auth-only">');
 app.get('/favicon.ico',(req,res)=>res.status(204).end());
 app.get(['/','/index.html'],(req,res)=>res.type('html').send(html));
