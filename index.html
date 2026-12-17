@@ -12385,18 +12385,21 @@ document.addEventListener('click',async e=>{
 });
 function kitCancelAction(id){
   const k=serverKits[id];
-  if(!hosted||!id||k?.status==='closed')return '';
-  return `<button type="button" class="btn wide kit-cancel" data-archive-kit="${esc(id)}">${k?.cancelled?'Восстановить заявку':'Отменить заявку'}</button>`;
+  if(!hosted||!id||k?.cancelled||k?.status==='closed')return '';
+  return `<button type="button" class="btn wide kit-cancel" data-archive-kit="${esc(id)}">Удалить заявку</button>`;
 }
-function cancelledKit(id){
-  const k=serverKits[id];
-  if(!k?.cancelled)return back('Заявки','kits')+'<p>Заявка уже восстановлена</p>';
-  const rows=kitLines(id).filter(l=>issueInfo(l)?.remaining);
-  return back('Заявки','kits')+'<h1>'+esc(k.name)+'</h1><p class="sub">Заявка отменена. История выдач сохранена.</p>'+
-    (rows.length?'<h2>В резерве</h2><p class="note">Подтверди возврат только после получения деталей на склад.</p>'+
-      rows.map(e=>{const q=issueInfo(e);return `<div class="box"><b>${esc(e.pn||e.name)} · ${q.remaining} ${esc(q.unit)}</b>
-        <p class="note">${esc([e.name,e.code,e.recipient].filter(Boolean).join(' · '))}</p>
-        <button class="btn wide" data-return-issue="${esc(e.id)}">Вернуть на склад</button></div>`}).join(''):'<p>Резерва нет</p>')+kitCancelAction(id);
+// Keep the original issue available for an actual return, even after the request is deleted.
+function deletedKitReserves(){
+  const rows=st.log.filter(e=>e.act==='out'&&serverKits[e.kit]?.cancelled&&issueInfo(e)?.remaining);
+  if(!rows.length)return '';
+  return `<details class="lg2-exp" id="deleted-kit-reserve">
+    <summary>Резерв удалённых заявок · ${rows.length}<span aria-hidden="true">›</span></summary>
+    <p class="note">Подтверди возврат только после получения деталей на склад.</p>
+    ${rows.map(e=>{const q=issueInfo(e);return `<div class="box">
+      <b>${esc(e.pn||e.name)} · ${q.remaining} ${esc(q.unit)}</b>
+      <p class="note">${esc([e.name,e.code,e.recipient,e.purpose,fmtT(e.t)].filter(Boolean).join(' · '))}</p>
+      <button class="btn wide" data-return-issue="${esc(e.id)}">Вернуть на склад</button></div>`}).join('')}
+  </details>`;
 }
 document.addEventListener('click',async e=>{
   const btn=e.target.closest('[data-archive-kit]');if(!btn||writing)return;
@@ -12404,11 +12407,10 @@ document.addEventListener('click',async e=>{
   await draftQueue;
   const before=serverKits[id];
   if(!before&&kitDraft?.kit===id&&!kitDraft.name&&!kitDraft.lines.length){kitDraft=null;return go('kits')}
-  if(!before||before.status==='closed')return toast('Обнови список заявок');
-  const cancel=!before.cancelled;
+  if(!before||before.cancelled||before.status==='closed')return toast('Обнови список заявок');
   const reserve=kitLines(id).filter(e=>issueInfo(e)?.remaining).length;
-  const msg=cancel?'Заявка перейдёт в «Закрытые». '+(reserve?'В резерве останется '+reserve+' '+plural(reserve,'позиция','позиции','позиций')+'. ':'')+'Остатки и история выдач сохранятся.':'Заявка вернётся в активные. Остатки сохранятся.';
-  if(!await askConfirm(before.name||'Без названия',msg,cancel?'Убрать':'Восстановить'))return;
+  const msg='Заявка исчезнет из списка. '+(reserve?'В резерве останется '+reserve+' '+plural(reserve,'позиция','позиции','позиций')+'. Возврат доступен в журнале. ':'')+'Остатки и история выдач сохранятся.';
+  if(!await askConfirm('Удалить заявку «'+(before.name||'Без названия')+'»?',msg,'Удалить'))return;
   operation(async()=>{
     writable();
     const ref=st.db.collection('kits').doc(id);
@@ -12416,28 +12418,30 @@ document.addEventListener('click',async e=>{
       const k=(await tx.get(ref)).data();
       if(!k||k.status==='closed'||k.version!==before.version||k.t_updated!==before.t_updated||!!k.cancelled!==!!before.cancelled)
         throw Error('Заявка изменилась. Открой её заново');
-      tx.set(ref,{...k,cancelled:cancel,version:(k.version||0)+1});
+      tx.set(ref,{...k,cancelled:true,version:(k.version||0)+1});
     });
     if(kitDraft?.kit===id)kitDraft=null;
     if(need?.kit===id)need=null;
-    jtKitTab='active';go('kits');toast(cancel?'Заявка отменена':'Заявка восстановлена');
+    jtKitTab='active';go('kits');toast('Заявка удалена');
   });
 });
 
+function visibleKit(k,tab){
+  return !k.cancelled&&(!tab||(tab==='closed')===(k.status==='closed'));
+}
 function sharedCards(card,tab){
-  return Object.values(serverKits).filter(k=>!tab||(tab==='closed'?(k.status==='closed'||k.cancelled):(k.status!=='closed'&&!k.cancelled))).sort((a,b)=>b.t_updated.localeCompare(a.t_updated)).map(k=>{
-    const [label,cls]=k.cancelled?['Отменена','n']:kitLabels[k.status];
+  return Object.values(serverKits).filter(k=>visibleKit(k,tab)).sort((a,b)=>b.t_updated.localeCompare(a.t_updated)).map(k=>{
+    const [label,cls]=kitLabels[k.status];
     const pct=k.total>0?Math.max(0,Math.min(100,Math.round(100*k.done/k.total))):0;
     const progress=k.status==='closed'?100:pct;
     const ring='<span class="jt-kit-ring jt-ring-'+cls+'" aria-label="Прогресс '+progress+'%"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="26" fill="none" stroke="currentColor" opacity=".16" stroke-width="6"/><circle cx="32" cy="32" r="26" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" pathLength="100" stroke-dasharray="'+progress+' 100" transform="rotate(-90 32 32)"/></svg><b>'+progress+'%</b></span>';
-    return '<article class="jt-kit-group jt-request-card"><button type="button" class="jt-kit-main" data-server-kit="'+esc(k.id)+'"><span class="kit-ic">'+kitIcon+'</span><span class="jt-kit-copy"><b>'+esc(k.aircraft&&!boardsIn(k.name).includes(boardId(k.aircraft))?k.aircraft+" · "+k.name:k.name)+'</b><small><span class="kit-st '+cls+'">'+label+'</span><span class="jt-kit-count">'+(k.cancelled?'В резерве · '+kitLines(k.id).filter(e=>issueInfo(e)?.remaining).length:k.status==='closed'?esc(fmtT(k.t_updated)):'Собрано '+esc(k.done)+' из '+esc(k.total))+'</span></small></span>'+(k.cancelled?'':ring)+'</button>'+(k.cancelled?'':assignmentPanel(k))+'</article>';
+    return '<article class="jt-kit-group jt-request-card"><button type="button" class="jt-kit-main" data-server-kit="'+esc(k.id)+'"><span class="kit-ic">'+kitIcon+'</span><span class="jt-kit-copy"><b>'+esc(k.aircraft&&!boardsIn(k.name).includes(boardId(k.aircraft))?k.aircraft+" · "+k.name:k.name)+'</b><small><span class="kit-st '+cls+'">'+label+'</span><span class="jt-kit-count">'+(k.status==='closed'?esc(fmtT(k.t_updated)):'Собрано '+esc(k.done)+' из '+esc(k.total))+'</span></small></span>'+ring+'</button>'+assignmentPanel(k)+'</article>';
   }).join('');
 }
 document.addEventListener('click',e=>{
   const id=e.target.closest('[data-server-kit]')?.dataset.serverKit;
   if(!id)return;
-  const k=serverKits[id];draftVersions.set(id,k.version||0);
-  if(k.cancelled)return go('cancelledKit',id);
+  const k=serverKits[id];if(!k||k.cancelled)return go('kits');draftVersions.set(id,k.version||0);
   if(k.status==='closed')return go('kitReport',id);
   if(['in_work','returning'].includes(k.status)){st.arg2={};return go('kitBack',id)}
   kitDraft=structuredClone(k);kitDraft.kit=id;if(k.rows&&!k.lines.length){need={title:k.name,rows:k.rows,kit:id};return go('needList')}
@@ -12613,7 +12617,7 @@ function go(view,arg){
   if(view==='openShelfView')activeRack=Number(String(arg).split(':')[0])||activeRack;
   if(view==='box'&&bins[arg]?.rack)activeRack=bins[arg].rack;
   if(pick&&(view!==st.view||arg!==st.arg)){pick=null;pickBar()}if(view==='box'&&(st.view!=='box'||st.arg!==arg)){boxTab='bags';boxQuery='';boxLog=null;boxLoad++}if(view==='list')resultLimit=50;if(view!=='item')st.justAdded=null;if(view!==st.view||arg!==st.arg)st.prev={view:st.view,arg:st.arg};st.view=view;st.arg=arg;render();window.scrollTo(0,0)}
-const tabOf=v=>({cancelledKit:'kits',overview:'overview',tasks:'tasks',aircraft:'aircraft',kitReport:'kits',buyList:'kits',needList:'kits',kits:'kits',kitNew:'kits',kitBack:'kits',home:'home',openShelfView:'home',box:'home',item:'home',form:'home',list:'list',log:'log',labels:'labels'})[v];
+const tabOf=v=>({overview:'overview',tasks:'tasks',aircraft:'aircraft',kitReport:'kits',buyList:'kits',needList:'kits',kits:'kits',kitNew:'kits',kitBack:'kits',home:'home',openShelfView:'home',box:'home',item:'home',form:'home',list:'list',log:'log',labels:'labels'})[v];
 function render(){
   if(hosted&&!account)return;
   document.body.dataset.workspace=st.view;
@@ -12623,7 +12627,7 @@ function render(){
   document.querySelectorAll('.bnav [data-nav]').forEach(b=>b.classList.toggle('on',b.dataset.nav===tabOf(st.view)));
   const ban=st.pending&&st.items[st.pending]?`<div class="banner"><span>Перемещаю «${esc(st.items[st.pending].name)}»: отсканируй QR нового лотка</span><button class="btn" data-cancel>Отмена</button></div>`:'';
   document.querySelector('.crm-users').hidden=!manager();
-  const V={overview,tasks,aircraft,cancelledKit,profile,users,userForm,notifications,home,openShelfView,box,item,form,list,log,labels,excelTools,matches,countView,placement,stockForm,returnView,seqIssue,kits,kitNew,kitBack,needList,buyList,kitReport}[st.view]||home;
+  const V={overview,tasks,aircraft,profile,users,userForm,notifications,home,openShelfView,box,item,form,list,log,labels,excelTools,matches,countView,placement,stockForm,returnView,seqIssue,kits,kitNew,kitBack,needList,buyList,kitReport}[st.view]||home;
   $('#app').innerHTML=(['overview','home'].includes(st.view)&&st.mode!=='Только на этом устройстве'?'<p class="note" role="status">'+esc(st.mode)+'</p>':'')+ban+V(st.arg);
   document.querySelector('.bnav').hidden=false;
   if(st.view==='home')switchRack(0);
@@ -12687,8 +12691,8 @@ function kits(){const list=openKits(),d=kitDraft,dl=d?.lines?.length||0,dd=d?.li
   if(hosted)cards=sharedCards(card,'active')+list.filter(k=>!serverKits[k.id]).map(k=>card('data-kit-open="'+esc(k.id)+'"',k.name,esc(k.who),'В работе','s')).join('');
   const cl=st.log.filter(e=>e.act==='kit'&&!serverKits[e.kitId]);
   const closed=(hosted?sharedCards(card,'closed'):'')+cl.map(e=>card('data-kit-report="'+esc(e.kitId)+'"',String(e.name||'').replace(/^(Набор|Заявка) · /,''),esc(fmtT(e.t))+' · '+esc((e.used||[]).filter(u=>u.used>0).length)+' потрачено','Закрыта','c')).join('');
-  const activeCount=hosted?Object.values(serverKits).filter(k=>k.status!=='closed'&&!k.cancelled).length+list.filter(k=>!serverKits[k.id]).length:list.filter(k=>!(dl&&d.kit===k.id&&d.lines.some(l=>!l.done))).length+(dl&&d.lines.some(l=>!l.done)?1:0);
-  const closedCount=cl.length+(hosted?Object.values(serverKits).filter(k=>k.status==='closed'||k.cancelled).length:0);
+  const activeCount=hosted?Object.values(serverKits).filter(k=>visibleKit(k,'active')).length+list.filter(k=>!serverKits[k.id]).length:list.filter(k=>!(dl&&d.kit===k.id&&d.lines.some(l=>!l.done))).length+(dl&&d.lines.some(l=>!l.done)?1:0);
+  const closedCount=cl.length+(hosted?Object.values(serverKits).filter(k=>visibleKit(k,'closed')).length:0);
   return back('Главная','overview')+'<h1>Заявки</h1>'
   +(jtKitTab==='active'?'<details class="jt-kit-create"><summary class="btn wide">'+plus+' Создать заявку</summary><div class="row2 kit-acts"><label class="btn jt-file">'+up+'Из Excel<input type="file" id="need-file" accept=".xlsx,.xls,.csv" hidden></label><button class="btn" data-kit-fresh>'+plus+'Вручную</button></div></details>':'')
   +'<div class="jt-kit-tabs">'+[['active','Активные',activeCount],['closed','Закрытые',closedCount]].map(([key,label,count])=>'<button type="button" class="'+(jtKitTab===key?'on':'')+'" data-jt-kit-tab="'+key+'">'+label+' <span>'+count+'</span></button>').join('')+'</div>'
@@ -13098,7 +13102,7 @@ document.addEventListener('input',event=>{
 });
 document.querySelector('[data-low-stock]').addEventListener('click',()=>{if(manager())return go('notifications');st.low=true;st.q='';go('list')});
 function activeWork(){
-  const rows=Object.values(serverKits).filter(k=>k.status!=='closed'&&!k.cancelled)
+  const rows=Object.values(serverKits).filter(k=>visibleKit(k,'active'))
     .sort((a,b)=>String(b.t_updated).localeCompare(String(a.t_updated)))
     .map(k=>({name:k.name,aircraft:k.aircraft,who:k.assembler?.full_name,status:k.status,open:'data-server-kit="'+esc(k.id)+'"'}));
   for(const k of openKits()){
@@ -13487,7 +13491,7 @@ function home(){
     const shelves=racks.get(b.rack);if(!shelves.has(b.shelf))shelves.set(b.shelf,[]);shelves.get(b.shelf).push(b);
   }
   for(const [k,m] of Object.entries(rackMeta)){const r=Number(k),P=Number(m?.p)||0;if(!r||!P)continue;if(!racks.has(r))racks.set(r,new Map());const sh=racks.get(r);for(let p=1;p<=P;p++)if(!sh.has(p))sh.set(p,[])}
-  const reservedPositions=openKits().reduce((n,k)=>n+k.lines.filter(e=>issueInfo(e)?.remaining>0).length,0);
+  const reservedPositions=openKits().filter(k=>!serverKits[k.id]?.cancelled).reduce((n,k)=>n+k.lines.filter(e=>issueInfo(e)?.remaining>0).length,0);
   return `<div class="home-layout"><section class="home-start"><h1>Склад запчастей</h1>
   <div class="stats"><div class="stat"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M3 9l5-5h8l5 5v11H3z M3 9h18 M12 4v9"/></svg><b>${a.length}</b><span>${plural(a.length,'пакет','пакета','пакетов')}</span></div><div class="stat"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M3 5h18v4H3z M5 9v11h14V9"/></svg><b>${boxes}</b><span>${plural(boxes,'лоток','лотка','лотков')}</span></div><div class="stat${low?' w':''}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3L2 21h20z M12 9v5 M12 17v.5"/></svg><b>${low}</b><span>на исходе</span></div></div>
   <button class="btn wide" data-nav="kits">В резерве по заявкам · ${reservedPositions} поз.</button>
@@ -13736,6 +13740,7 @@ function log(){const src=archive||st.log.slice(0,300);
   const chip=(k,t)=>`<button class="lg2-chip${logF===k?' on':''}" data-logf="${k}">${t}</button>`;
   return `<h1>Журнал</h1><div class="lg2-bar">${chip('all','Все')}${chip('in','Приход')}${chip('out','Списание')}${chip('mv','Перемещение')}</div>
   <button class="lg2-arch" data-nav="aircraft">Расход по бортам ›</button>
+  ${deletedKitReserves()}
   <button class="lg2-arch" data-issue-archive>${archive?'← Последние операции':'Все списания за всё время ›'}</button>
   ${rows.length?[...days].map(([d,list])=>`<div class="lg2-day">${esc(d)}</div><div class="lg2-card">${list.map(e=>{const k=K[e.act]||['Операция','ed','M12 12h.01'],it=st.items[e.code],pn=it&&it.pn,place=e.act==='kit'?'':bins[e.loc]?boxShort(e.loc):(e.place||legacyPlace(e.loc)||''),ii=issueInfo(e);
     return `<div class="lg2-row"><span class="lg2-ic k-${k[1]}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="${k[2]}"/></svg></span><div class="lg2-tx"><div class="lg2-h"><b>${esc(pn||e.name)}</b><span class="lg2-tm">${esc(new Date(e.t).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}))}</span></div><div class="lg2-s">${pn?esc(e.name):esc(k[0])}</div>${e.note?`<div class="lg2-n">${esc(e.note)}</div>`:''}${place?`<div class="lg2-p">${esc(place)}</div>`:''}${ii?`<div>${issueBoard(e)?`<button class="ac-lglink" data-ac-open="${esc(issueBoard(e))}">${esc(issueBoard(e))} ›</button>`:'<span class="lg2-p">Без привязки</span>'}${e.unitPriceKop!=null?' · '+acRub(e.unitPriceKop)+' / '+esc(ii.unit):''}</div>`:''}${ii&&e.id?(ii.remaining?'<button class="btn lg2-ret" data-return-issue="'+esc(e.id)+'">Вернуть · доступно '+ii.remaining+' '+esc(ii.unit)+'</button>':'<small class="lg2-ok">'+(ii.consumed?'Резерв распределён':'Возвращено полностью')+'</small>'):''}</div></div>`}).join('')}</div>`).join(''):'<div class="empty">'+(logF==='all'?'Журнал пуст. Здесь появится каждая операция.':'Таких операций пока нет')+'</div>'}
@@ -14129,7 +14134,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)r
     const {item}=await commitStock(d.reconcile,{type:'move',loc:count.key,from:d.from});st.items[item.id]=item;render()
   });
   if('issueArchive' in d)return operation(async()=>{archive=archive?null:(await fullHistory()).filter(issueInfo);render()});
-  if(d.returnIssue){const issue=(archive||st.log).find(e=>e.id===d.returnIssue);if(issue)return go('returnView',{issue,ref:opRef()})}
+  if(d.returnIssue){const issue=st.log.find(e=>e.id===d.returnIssue)||archive?.find(e=>e.id===d.returnIssue);if(issue)return go('returnView',{issue,ref:opRef()})}
   if('place' in d){batch={key:'',seen:new Set(),busy:false};st.pending=null;go('placement');return openScanner()}
   if(d.recount&&count?.seen.has(d.recount)){
     const i=st.items[d.recount];return go('stockForm',{id:i.id,type:'recount',loc:count.key,unit:i.unit,before:Number(i.qty),revision:count.id,ref:opRef()})
@@ -14457,7 +14462,7 @@ async function xls(entire=false){
   st.connecting=false;if(!db){st.mode='Нет связи с общим складом';render();return}st.db=db;st.mode='Подключаюсь к общей базе…';
   const tm=setTimeout(()=>{st.mode='Общая база пока недоступна — данные могут быть устаревшими.';if(['labels','home'].includes(st.view))render()},10000);
   const safeRender=()=>{if(!['form','stockForm','returnView'].includes(st.view)&&!document.querySelector('.bin-tools[open]')&&!(document.activeElement&&document.activeElement.tagName==='INPUT'))render()};
-  if(hosted)db.collection('kits').onSnapshot(s=>{serverKits=Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));if(['kits','overview','tasks','aircraft'].includes(st.view))safeRender()});
+  if(hosted)db.collection('kits').onSnapshot(s=>{serverKits=Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));if(['kits','overview','tasks','aircraft','log','home'].includes(st.view))safeRender()});
   db.collection('purchaseRules').onSnapshot({includeMetadataChanges:true},snap=>{rules=Object.fromEntries(snap.docs.map(d=>{const r=d.data();return [keyFor(r.pn,r.unit),r]}));ruleReady=!snap.metadata.fromCache;if(st.view==='excelTools'&&document.activeElement?.tagName!=='INPUT')render()},()=>{ruleReady=false;toast('Не удалось загрузить нормы закупки')});
   db.collection('bins').onSnapshot(s=>{bins=initialBins();s.docs.forEach(doc=>{bins[doc.id]=doc.data()});st.sheets=[];safeRender()},()=>toast('Не удалось загрузить размещение лотков'));
   db.doc('meta/queue').onSnapshot(s=>{qbox=new Set(s.exists?((s.data()||{}).boxes||[]):[]);safeRender()},()=>{});db.doc('meta/racks').onSnapshot(s=>{const r=s.exists&&(s.data()||{}).racks;if(r&&typeof r==='object'){rackMeta=r;try{localStorage.setItem('jt-racks',JSON.stringify(r))}catch(e){}safeRender()}},()=>{});
