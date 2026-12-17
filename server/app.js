@@ -158,6 +158,50 @@ app.post('/api/telegram/link',(req,res)=>{
   db.prepare('INSERT OR REPLACE INTO links VALUES(?,?,?)').run(hash(code),req.user.id,Date.now()+600000);
   res.json({url:'https://t.me/'+encodeURIComponent(process.env.BOT_NAME)+'?start='+code});
 });
+// One-time data migration. Identify a unique import by its immutable journal
+// fingerprint. Never re-apply to a later delivery or to manually counted stock.
+function applyShelfCounts(){
+  const read=db.prepare('SELECT data FROM docs WHERE col=? AND id=?').pluck();
+  const get=(col,id)=>JSON.parse(read.get(col,id)||'null');
+  const groups=new Map(), marker='migration-shelf-qty-v1';
+  const prior=get('meta',marker);
+  if(prior)return prior.state;
+  for(const {data} of db.prepare("SELECT data FROM docs WHERE col='log' AND data IS NOT NULL").iterate()){
+    const e=JSON.parse(data);
+    if(e.act!=='new'||!e.importBatch||e.note!=='По описи · уточнить количество')continue;
+    if(!groups.has(e.importBatch))groups.set(e.importBatch,[]);
+    groups.get(e.importBatch).push(e);
+  }
+  const candidates=[...groups].filter(([batch,rows])=>{
+    const receipt=get('meta','shelf-import-'+batch);
+    const keys=rows.map(e=>JSON.stringify([e.name,e.pn,e.place])).sort();
+    return receipt?.pending===rows.length&&hash(JSON.stringify(keys))==='75ce53d2c3ffe28d87e0da9373280bb2f3763f2d647614a73b12bda020394a1a';
+  });
+  if(candidates.length!==1)return 'unmatched';
+  const [batch,rows]=candidates[0],writes=[],adds=[],t=new Date().toISOString();
+  for(const e of rows){
+    const i=get('items',e.code);
+    if(i?.importBatch!==batch||i.stockCheck!=='count'||i.qty!==0||i.unit!=='шт')continue;
+    const b=get('bins',i.loc);
+    if(!b?.openShelf||![2,3,4].includes(b.rack)||e.code!==i.code||i.pn!==e.pn||i.name!==e.name)continue;
+    writes.push({col:'items',id:i.code,data:{...i,qty:1,stockCheck:'',updated:t}});
+    adds.push({col:'log',data:{act:'edit',code:i.code,name:i.name,pn:i.pn,loc:i.loc,
+      place:'Стеллаж '+b.rack+' · Полка '+b.shelf,t,note:'Указано вручную · 1 шт вместо «Уточнить количество»',unit:i.unit}});
+  }
+  if(new Set(writes.map(w=>w.id)).size!==writes.length)throw Error('Duplicate line');
+  const state=writes.length===rows.length?'complete':'partial';
+  const {ids}=transact({writes:[...writes,{col:'meta',id:marker,data:{state,t}}],adds},
+    {login:'deployment',full_name:'Корректировка описи',position:'Склад'});
+  writes.forEach(({id},n)=>{
+    const item=get('items',id);
+    if(item?.qty!==1||item.stockCheck!==''||get('log',ids[n])?.code!==id)throw Error('Migration verification');
+  });
+  return state;
+}
+let shelfMigration='failed';
+try{shelfMigration=db.transaction(applyShelfCounts).immediate()}catch{console.warn('Shelf migration rolled back')}
+// Only the deployment outcome is public. No records or quantities leave the server.
+app.get('/',(req,res,next)=>{res.set('X-JT-Migration',shelfMigration);next()});
 const html=fs.readFileSync(path.join(root,'index.html'),'utf8').replace('/*JT_CATALOG*/{}',()=>JSON.stringify(catalog.index)).replace('<head>','<head><meta name="jt-server" content="1">').replace('<body>','<body class="auth-only">');
 app.get('/favicon.ico',(req,res)=>res.status(204).end());
 app.get(['/','/index.html'],(req,res)=>res.type('html').send(html));
