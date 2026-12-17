@@ -158,48 +158,6 @@ app.post('/api/telegram/link',(req,res)=>{
   db.prepare('INSERT OR REPLACE INTO links VALUES(?,?,?)').run(hash(code),req.user.id,Date.now()+600000);
   res.json({url:'https://t.me/'+encodeURIComponent(process.env.BOT_NAME)+'?start='+code});
 });
-// Verify the one-time correction from its original import and edit journal.
-// Encrypt a count-only deployment receipt. No item fields leave the application.
-function verifyCounts(){
-  const read=db.prepare('SELECT data FROM docs WHERE col=? AND id=?').pluck();
-  const get=(col,id)=>JSON.parse(read.get(col,id)||'null');
-  const groups=new Map(), marker='migration-shelf-qty-v1';
-  const prior=get('meta',marker);
-  if(!prior)return null;
-  for(const {data} of db.prepare("SELECT data FROM docs WHERE col='log' AND data IS NOT NULL").iterate()){
-    const e=JSON.parse(data);
-    if(e.act!=='new'||!e.importBatch||e.note!=='По описи · уточнить количество')continue;
-    if(!groups.has(e.importBatch))groups.set(e.importBatch,[]);
-    groups.get(e.importBatch).push(e);
-  }
-  const candidates=[...groups].filter(([batch,rows])=>{
-    const receipt=get('meta','shelf-import-'+batch);
-    const keys=rows.map(e=>JSON.stringify([e.name,e.pn,e.place])).sort();
-    return receipt?.pending===rows.length&&hash(JSON.stringify(keys))==='75ce53d2c3ffe28d87e0da9373280bb2f3763f2d647614a73b12bda020394a1a';
-  });
-  if(candidates.length!==1)return 'unmatched';
-  const [batch,rows]=candidates[0];
-  const edits=new Set();
-  for(const {data} of db.prepare("SELECT data FROM docs WHERE col='log' AND data IS NOT NULL").iterate()){
-    const e=JSON.parse(data);
-    if(e.act==='edit'&&e.t===prior.t&&e.by?.login==='deployment')edits.add(e.code);
-  }
-  const counts={changed:0,manual:0,pending:0,hold:0,missing:0,ones:0};
-  for(const e of rows){
-    const i=get('items',e.code);
-    if(!i||i.importBatch!==batch){counts.missing++;continue}
-    if(i.stockCheck==='count'){counts.pending++;continue}
-    if(i.stockCheck==='hold'){counts.hold++;continue}
-    counts[edits.has(e.code)?'changed':'manual']++;
-    if(i.qty===1)counts.ones++;
-  }
-  return counts;
-}
-try{
-  const receipt=crypto.publicEncrypt({key:"-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtFhFxeoxy7I2CYTprHjP\nykmWTnim/2wgh9xWiYAzan/OjBHnrJAzw8yHBpK7LkdVlU/UgnTD+q5fu9qAYVZt\nvdU6rRt/DxblGVF2KDiQ+kE46vd35aAEp13XOViCkMjRyqIaRGWEv8Kee4vX0pi2\nFDpQ65goOr8jSyfEmwfexLQBjMOrIameY6dFiD4Ung9a6Kx8A84pCTjzJlCKTm/r\nA0GwkYQrIs3qsbe8ViHJw7UD4fs+wXFEDPzOXX3XD/3xTEX7Zq2Gs6FKBBW3TxUf\n6SwJlCoHV8lTPi4Mv8nTdtmOMtcsUZfEwGElecLjSjx1PjpiDoa3GBC5TttcJmvp\nqQIDAQAB\n-----END PUBLIC KEY-----\n",oaepHash:'sha256'},
-    Buffer.from(JSON.stringify(db.transaction(verifyCounts)()))).toString('base64');
-  app.get('/',(req,res,next)=>{res.set('X-JT-Migration-Receipt',receipt);next()});
-}catch{console.warn('Count verification failed')}
 const html=fs.readFileSync(path.join(root,'index.html'),'utf8').replace('/*JT_CATALOG*/{}',()=>JSON.stringify(catalog.index)).replace('<head>','<head><meta name="jt-server" content="1">').replace('<body>','<body class="auth-only">');
 app.get('/favicon.ico',(req,res)=>res.status(204).end());
 app.get(['/','/index.html'],(req,res)=>res.type('html').send(html));
