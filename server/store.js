@@ -64,6 +64,11 @@ const ranks=['new','assembling','in_work','returning','closed'];
 function writeKit(id,data,user,old,quiet=false){
   if(!Array.isArray(data.lines)||!ranks.includes(data.status)) fail(400,'Некорректная заявка');
   if(old && ranks.indexOf(data.status)<ranks.indexOf(old.status)) fail(409,'Статус заявки уже изменился');
+  if(old?.cancelled&&!quiet&&(data.status!==old.status||!data.cancelled&&data.version!==(old.version||0)+1))fail(409,'Заявка отменена');
+  if(old&&!quiet&&!!old.cancelled!==!!data.cancelled){
+    if(old.status==='closed'||old.status!==data.status||data.version!==(old.version||0)+1)fail(409,'Заявка изменилась');
+    data={...old,cancelled:!!data.cancelled,version:data.version,cancellationHistory:[...(old.cancellationHistory||[]),{t:now(),by:actor(user),cancelled:!!data.cancelled}]};
+  }
   const k={...data,id,name:String(data.name||'Без названия'),created_by:old?.created_by||actor(user),t_created:old?.t_created||now(),t_updated:now(),total:data.lines.length,done:data.lines.filter(l=>l.done).length,assembler:old?.assembler||null,assignment_history:old?.assignment_history||[],participants:old?.participants||[]};
   if(k.status==='assembling'&&!k.assembler&&old?.status!=='assembling') k.assembler=actor(user);
   save('kits',id,k);
@@ -87,6 +92,7 @@ const assignKit=db.transaction((id,action,user,targetLogin)=>{
   if(!fresh) fail(403,'Профиль недоступен');
   const k=value('kits',id);
   if(!k) fail(404,'Заявка не найдена');
+  if(k.cancelled)fail(409,'Заявка отменена');
   if(!['new','assembling'].includes(k.status)) fail(409,'Сборка уже завершена');
   const manager=['chief','dev'].includes(fresh.role);
   const owner=k.assembler?.login;
@@ -147,11 +153,13 @@ const transact=db.transaction(({reads=[],writes=[],adds=[],restore=false},user)=
     check({col,id});
     if(data!==null && (!data || typeof data!=='object'||Array.isArray(data))) fail(400,'Некорректный документ');
     const old=value(col,id);
+    if(col==='kits'&&!data&&old&&!restore)fail(409,'Используй отмену заявки');
     if(col==='kits' && data){if(!restore&&data.status==='closed'&&old?.status!=='closed')assertKitAllocated(id);writeKit(id,data,user,old,restore);continue;}
     if(!restore&&col==='log'&&old?.act==='out'&&old.kit&&(!data||data.act!=='out'||data.kit!==old.kit))fail(409,'Нельзя удалить или переназначить выдачу по заявке');
     if(col==='log' && data){
       if(!restore&&data.act==='out'&&data.kit){
         const next=reserveInfo(data);
+        if(value('kits',data.kit)?.cancelled&&(!old||next.consumed!==reserveInfo(old).consumed))fail(409,'Заявка отменена. Доступен только возврат');
         if(value('kits',data.kit)?.status==='closed'||value('log','kit-close-'+data.kit))fail(409,'Заявка закрыта');
         if(old){const prev=reserveInfo(old);if(next.issued!==prev.issued||next.returned<prev.returned||next.consumed<prev.consumed||data.kit!==old.kit)fail(409,'Нельзя изменить подтверждённую выдачу');}
       }
@@ -161,7 +169,7 @@ const transact=db.transaction(({reads=[],writes=[],adds=[],restore=false},user)=
         const kitId=data.kitId || (data.act==='return' && value('log',data.issueId)?.kit);
         const kit=kitId && value('kits',kitId);
         if(kit && data.act==='kit') writeKit(kitId,{...kit,status:'closed',summary:data.note},user,kit);
-        if(kit && data.act==='return' && kit.status==='in_work') writeKit(kitId,{...kit,status:'returning'},user,kit);
+        if(kit && !kit.cancelled && data.act==='return' && kit.status==='in_work') writeKit(kitId,{...kit,status:'returning'},user,kit);
       }
     }
     if(col==='items'){
