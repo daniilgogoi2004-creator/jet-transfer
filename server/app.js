@@ -68,6 +68,8 @@ app.post('/api/logout',(req,res)=>{
   res.clearCookie('jt',cookie).json({ok:true});
 });
 const waiting=new Set();
+const catalog=require('./catalog');
+app.get('/api/catalog/:id',catalog.serve);
 app.get('/api/packages/:id/photo',(req,res)=>{
   const photo=db.prepare('SELECT jpeg FROM package_photos WHERE id=?').get(req.params.id);
   if(!photo) fail(404,'Фото не найдено');
@@ -156,7 +158,7 @@ app.post('/api/telegram/link',(req,res)=>{
   db.prepare('INSERT OR REPLACE INTO links VALUES(?,?,?)').run(hash(code),req.user.id,Date.now()+600000);
   res.json({url:'https://t.me/'+encodeURIComponent(process.env.BOT_NAME)+'?start='+code});
 });
-const html=fs.readFileSync(path.join(root,'index.html'),'utf8').replace('<head>','<head><meta name="jt-server" content="1">').replace('<body>','<body class="auth-only">');
+const html=fs.readFileSync(path.join(root,'index.html'),'utf8').replace('/*JT_CATALOG*/{}',()=>JSON.stringify(catalog.index)).replace('<head>','<head><meta name="jt-server" content="1">').replace('<body>','<body class="auth-only">');
 app.get('/favicon.ico',(req,res)=>res.status(204).end());
 app.get(['/','/index.html'],(req,res)=>res.type('html').send(html));
 for(const file of ['manifest.webmanifest','sw.js','icons/icon-180.png','icons/icon-192.png','icons/icon-512.png']) app.get('/'+file,(req,res)=>res.sendFile(path.join(root,file)));
